@@ -1,7 +1,7 @@
 # Builds a portable Windows package:  dist\SpecterScope-<version>-windows-x64.zip
-#   pwsh scripts/package.ps1 [-Version 0.1.0]
+#   pwsh scripts/package.ps1 [-Version 0.2.0]
 # The zip holds the program, the licence, the readme and the web demo page. No installer, nothing is written outside the folder it is unzipped to.
-param([string]$Version = '0.1.0')
+param([string]$Version = '0.2.0')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $app = Join-Path $root 'app\specterscope'

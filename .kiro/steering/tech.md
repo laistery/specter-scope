@@ -31,3 +31,9 @@
 - Wails 3.1.0 posts the drag message with no cursor position; `dragfix_windows.go` supplies it. Do not remove it.
 - `.kiro/settings/` cannot be written by an agent; MCP settings must be edited by the user.
 - When driving the real window from a test, never move the user's mouse.
+
+## Credentials and extra gateways
+- Keys for extra gateways live only in the Windows Credential Manager, through `go-keyring` (`gateways.go`, service `SpecterScope`, user `gateway/<name>`). Never write a key to a file, a log, the snapshot or the page.
+- The settings page `web/gateways.html` is copied as it is by `sync-page.ps1` (no Wails runtime). It only calls `/api/gateways`.
+- The real credential store has one test, skipped by default: `SPECTER_KEYRING_TEST=1 go test -run TestOSKeyStoreRoundTrip ./...`.
+- The subscription menu is built from `Poller.Subscriptions()`; the page checks every word it gets back (`isSub`), and the menu sends only `sub` with a provider id.

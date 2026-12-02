@@ -13,7 +13,7 @@ function. You do not read a dashboard, you glance at a face.
 ## Try it
 
 - **In a browser, no install:** the live demo is at https://laistery.github.io/specter-scope/ (or open `web/index.html` locally). It runs on a looping demo script that goes through every state. Press `?` for the keys.
-- **Desktop client (Windows):** download `SpecterScope-<version>-windows-x64.zip` from the [v0.1.0 release](https://github.com/laistery/specter-scope/releases/tag/v0.1.0), unzip it, run `SpecterScope.exe`. It reads a local [Magpie](https://github.com/yetone/magpie) gateway; if it cannot find one within 8 seconds it shows demo data and says so on its plate.
+- **Desktop client (Windows):** download `SpecterScope-<version>-windows-x64.zip` from the [v0.2.0 release](https://github.com/laistery/specter-scope/releases/tag/v0.2.0), unzip it, run `SpecterScope.exe`. It reads a local [Magpie](https://github.com/yetone/magpie) gateway; if it cannot find one within 8 seconds it shows demo data and says so on its plate.
 
 ### Keys and mouse
 
@@ -106,7 +106,9 @@ cd app/specterscope
 go build -ldflags "-H windowsgui -s -w" -o bin/specterscope.exe .
 pwsh scripts/package.ps1             # dist\SpecterScope-<version>-windows-x64.zip
 pwsh scripts/smoke-client.ps1        # start it 6 times, check the window is on screen where it was saved
-pwsh scripts/measure.ps1             # CPU and memory in four situations
+pwsh scripts/measure.ps1             # CPU and memory in several situations
+# on Windows, the credential store test (writes and removes one entry; skipped unless you set the variable):
+$env:SPECTER_KEYRING_TEST = '1'; go test -run TestOSKeyStoreRoundTrip ./...
 ```
 
 Settings for the client (environment variables): `MAGPIE_URL` (default `http://127.0.0.1:3425`), `MAGPIE_API_BASE` (`/v1/magpie`), `QUOTA_PROVIDERS` (extra providers to always show, default `kiro`).
@@ -114,7 +116,8 @@ Settings for the client (environment variables): `MAGPIE_URL` (default `http://1
 ### Layout
 ```
 web/index.html          the page: one file, no build, no dependencies; it tests itself (?selftest=1)
-app/specterscope/       the desktop client (Go, Wails v3)
+web/gateways.html       the settings page for other gateways (served inside the desktop client)
+app/specterscope/       the desktop client (Go, Wails v3); gateways.go holds the other gateways and the credential store
 bridge/                 a Node twin of the reader, for development
 mcp/                    the MCP server for Kiro
 scripts/                tests, packaging, the Kiro hook script
@@ -127,17 +130,18 @@ docs/                   guides
 
 ## What it costs
 
-On a 32-core Windows machine the client uses roughly **4 to 18 percent of one core** (well under 1 percent of the machine) and about **380 MB**
-counting every web view process (shared pages are counted in each, so the real figure is lower). The range is wide because the two
-measuring scripts disagree and I have not settled why: `scripts/measure.ps1` reads 12 to 18 percent in every situation, while the per-process
-breakdown (`scripts/cpu-by-process.ps1`) reads about 4 percent with the page frozen and about 10 percent asleep. Either way most of it
-is the web view process, not the drawing: with the page frozen after one frame the cost barely drops. Run both on your machine.
+Measured on a 32-logical-core Windows machine: a 15-second sample of the default view (Large, Calm, live data) came to about
+**7 percent of one core**. The web view renderer took 3.6 percent, its GPU process 1.7, the program itself 0.5, and the other
+processes almost nothing (`scripts/cpu-by-process.ps1`). The working sets of all the processes add up to about 420 MB; shared pages are
+counted in each, so the real figure is lower. `scripts/measure.ps1` covers the other situations (sleep, busy, Show motion, wisps).
 The executable is about 12 MB.
 
 ## Known limits
 
 - Windows only for the desktop client (the page runs anywhere).
 - Magpie is the main source. An extra gateway must speak Magpie's quota endpoint (`/v1/magpie/quotas`) with a read key. There are no adapters for individual vendors yet, so a vendor is shown only through a gateway that already reports it.
+- A provider's number is its tightest window (for example MiniMax-CN shows its 5-hour window at 27 percent while its 7-day window is at 84 percent). The number does not yet print the window's name on the screen.
+- *Auto (providers in use)* follows the tightest of the providers you are using. A provider you have not used recently appears in the menu, and shows its own number when you choose it.
 - The tray icon and tray menu, and resizing by dragging an edge, have not been exercised by any test (the program starts and runs with them; nobody has looked at them closely yet).
 - Motion was checked on still images and by watching, not by an automated test of how it looks over time.
 

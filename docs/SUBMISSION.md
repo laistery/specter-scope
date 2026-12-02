@@ -32,7 +32,7 @@ I want to be exact about this.
 - **Kiro is part of the product:**
   - Hooks append one line per event to a small file; the monitor reads it. While Kiro works the panel says `KIRO WORKING`; a finished spec task makes the character cheer. The hook script never reads standard input, where Kiro puts prompts, and a test checks that.
   - An **MCP server** gives Kiro a read-only tool, `specter_status`, so it can look at the gateway's health and remaining quota before big work. A steering rule tells it to ask me when quota is low.
-- **What testing found.** The page tests itself (`?selftest=1`, 55 checks). Tests found `?skin=__proto__` slipping through a lookup. I found, by driving the real window, that Wails posts its drag message without a cursor position (the window leapt on every drag), that a hidden window is re-centred when shown (which broke position memory), and that the keyboard focus stayed on the monitor after launch. I noticed the shield draining on ordinary long requests in use, and a test now pins the rule.
+- **What testing found.** Choosing a provider that was not in use in the menu showed another provider's number; a regression test now pins it, after a real session showed it. The page tests itself (`?selftest=1`, 58 checks). Tests found `?skin=__proto__` slipping through a lookup. I found, by driving the real window, that Wails posts its drag message without a cursor position (the window leapt on every drag), that a hidden window is re-centred when shown (which broke position memory), and that the keyboard focus stayed on the monitor after launch. I noticed the shield draining on ordinary long requests in use, and a test now pins the rule.
 
 ## Challenges
 - Making "quiet" a feature: a single error must not worry him, an ordinary long request must not wear the shield, and the fault-faking keys must not fire while you type.
@@ -48,14 +48,14 @@ I want to be exact about this.
 Reaction is a budget. The first version did a little of everything all the time; the good version does nothing until something real happens.
 
 ## What's next
-A second data source that uses only Kiro's own activity, so the face works without any gateway. It is planned in `.kiro/specs/data-sources/` and not built yet. Also open: tests for the tray and for edge-resizing, and other gateways.
+A second data source that uses only Kiro's own activity, so the face works without any gateway. It is planned in `.kiro/specs/data-sources/` and not built yet. Also open: tests for the tray and for edge-resizing; adapters for individual vendors (today a vendor appears only through a gateway that reports it); and printing the window's name on the number (MiniMax-CN shows its 5-hour window, not its 7-day one, but the screen does not say so yet).
 
 ## Built with
-Go, Wails v3, WebView2, JavaScript (canvas), Node (MCP server), PowerShell, Kiro.
+Go, Wails v3, WebView2, go-keyring (Windows Credential Manager), JavaScript (canvas), Node (MCP server), PowerShell, Kiro.
 
 ## Links
 - Repository: https://github.com/laistery/specter-scope
 - Live demo page (runs in the browser, shows demo data, says so): https://laistery.github.io/specter-scope/
-- Desktop download (Windows, unzip and run): https://github.com/laistery/specter-scope/releases/tag/v0.1.0
+- Desktop download (Windows, unzip and run): https://github.com/laistery/specter-scope/releases/tag/v0.2.0
 - Video (under 3 minutes): [to be added after upload]
 - Blog post: [to be added after publishing; the draft is in docs/PUBLICITY.md]

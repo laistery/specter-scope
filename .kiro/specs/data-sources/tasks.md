@@ -27,3 +27,4 @@ Tests are written with each task, not after.
 - 2026-11-08: first review by the user. Point raised: a data source that is a static or offline file has no meaning; the signal
   must be live, with Magpie as the main source. Changes: the file source (R4) and the demo-feed script were removed, "live or
   labelled" (R2) and "problem and rationale" were added, the Kiro-activity source was kept as the second live source.
+- 2026-12-02: built the extra-gateway part (quotas only, Magpie-compatible endpoint, keys in the credential store; see `specter-scope/requirements.md` R10). Not built: the file source and the Kiro-activity-only source. The contract sections above are still the plan, not a description of the code.

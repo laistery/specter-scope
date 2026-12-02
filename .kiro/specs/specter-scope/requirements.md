@@ -122,3 +122,12 @@ bridge "tokens per second...", "one quota per provider...".
 - Tray icon and tray menu behaviour (builds and runs; not exercised by a test, not looked at closely).
 - Resizing by dragging an edge in the real window.
 - Visual quality of motion over time (checked on still images only).
+
+### R10. Other gateways and subscriptions *(added after the first build, same rules as R1 and R5)*
+1. THE user SHALL be able to add up to five other Magpie-compatible gateways, each with an address and a read key, from a settings window in the right-click menu.
+2. A gateway's key SHALL be kept only in the operating system's credential store. It SHALL NOT appear in any settings file, the snapshot, the page, a log or an error message, and the settings window SHALL show only whether a key is stored.
+3. ONLY `https` addresses SHALL be used, plain `http` only for localhost; an address SHALL NOT carry a user name, query or path. A redirect SHALL NOT be followed, so a key never goes to a second address.
+4. A gateway that stops answering SHALL drop out of the next update; no old numbers SHALL be kept as current.
+5. THE right-click menu SHALL have a Subscription submenu: *Auto (providers in use)*, or any provider id the gateways report. A chosen provider SHALL show its own number even when it is not in use, and the number and the status line SHALL name the provider and say what is left.
+
+*Verified by:* Go `TestValidateGateway`, `TestValidateGatewayListAndKey`, `TestGatewaysFileHoldsNoKey`, `TestGatewayHandlerNeverShowsKeys`, `TestGatewayPollKeyOnlyToItsAddress_AndNoRedirects`, `TestSubscriptionListHasProvidersOutsideTheQuotaList` (the regression for a provider not in use), `TestSnapshot_OnlyAllowListedFields`; page "subscriptions..." (three checks); the real credential store, `TestOSKeyStoreRoundTrip` (needs `SPECTER_KEYRING_TEST=1`). *Not yet covered:* the settings window and the menu items are not driven by a test; they were checked by building and starting the client.

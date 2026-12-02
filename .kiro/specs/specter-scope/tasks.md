@@ -57,3 +57,8 @@ the rest were done against this spec. `[ ]` is open.
 - [ ] 30. Make the first commit (the repository is initialised but nothing is committed; the author's own name and e-mail are needed)
 - [ ] 31. Settle the CPU measurement: the two measuring scripts disagree (about 4 to 10 percent against 12 to 18 percent of one core)
 - [x] 32. Program icon and version information (pumpkin icon drawn in code, `scripts/make-icon.go`)
+
+## Added after the first build
+- [x] 23. Other gateways: address and read key, keys in the credential store, a settings window from the menu _R10.1, R10.2, R10.3, R10.4_
+- [x] 24. Subscription submenu, and a fix for choosing a provider that is not in use (regression test) _R10.5_
+- [ ] 25. Window name on the number (5 hours, 7 days) and vendor adapters: not started _R10.5_

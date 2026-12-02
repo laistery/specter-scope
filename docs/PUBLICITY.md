@@ -5,7 +5,7 @@ The repository cannot post for you. These are ready to paste. Publish the blog p
 Links to use:
 - Demo: https://laistery.github.io/specter-scope/
 - Repository: https://github.com/laistery/specter-scope
-- Desktop download: https://github.com/laistery/specter-scope/releases/tag/v0.1.0
+- Desktop download: https://github.com/laistery/specter-scope/releases/tag/v0.2.0
 - Hashtag for the contest: #KiroweenHackathon26
 
 ---
@@ -18,9 +18,9 @@ When an AI gateway goes wrong, it rarely shouts. A request hangs for two minutes
 
 Specter Scope is a small, see-through, always-on-top window on the desktop. A character in a Halloween costume shows the gateway's health. It sleeps when nothing is happening. It sweats when errors pile up. It gets possessed when a request is stuck. It disappears when the gateway cannot be reached. You do not read it. You glance at it.
 
-**What it reads.** The desktop client reads a local Magpie gateway with GET requests only. It opens no network port. It turns the answer into a fixed set of numbers and flags, and nothing else reaches the screen: no keys, no accounts, no prompts. A test feeds fake secrets into the reader on purpose and checks that none of them come out. If no gateway is found within eight seconds, the window shows demo data and says so on its plate.
+**What it reads.** The desktop client reads a local Magpie gateway, and any other Magpie-compatible gateway you add, with GET requests only. It opens no network port. A gateway's read key goes into the Windows credential store, is sent only to the address you typed, and is never shown again. It turns the answer into a fixed set of numbers and flags, and nothing else reaches the screen: no keys, no accounts, no prompts. A test feeds fake secrets into the reader on purpose and checks that none of them come out. If no gateway is found within eight seconds, the window shows demo data and says so on its plate.
 
-**What it shows.** Seven states from a priority rule, with dwell times so the face does not flicker. A shield that wears down only when something is really wrong. A quiet panel with quota, tokens per second and tokens today. Two views: a large one for the whole panel, and a small one that is about the size of the pumpkin head. Scroll the wheel over the window to switch between them.
+**What it shows.** Seven states from a priority rule, with dwell times so the face does not flicker. A right-click Subscription menu lets you follow the tightest provider you use, or any one provider: the number on screen always names it and says what is left. A shield that wears down only when something is really wrong. A quiet panel with quota, tokens per second and tokens today. Two views: a large one for the whole panel, and a small one that is about the size of the pumpkin head. Scroll the wheel over the window to switch between them.
 
 **How Kiro is part of it.**
 - Most of the building was a conversation in Kiro: design, trying things, fixing what the real window showed.
@@ -33,7 +33,7 @@ Specter Scope is a small, see-through, always-on-top window on the desktop. A ch
 
 **What does not work yet.** The desktop client is Windows only. It reads Magpie only. The tray icon and resizing by dragging an edge are not covered by tests. The gateway is the only data source that reports errors and quota, so Kiro's own events tell the monitor only whether Kiro is busy.
 
-**Try it.** The web demo runs in any browser: https://laistery.github.io/specter-scope/ (it shows demo data and a DEMO plate). The Windows download is on the release page: https://github.com/laistery/specter-scope/releases/tag/v0.1.0
+**Try it.** The web demo runs in any browser: https://laistery.github.io/specter-scope/ (it shows demo data and a DEMO plate). The Windows download is on the release page: https://github.com/laistery/specter-scope/releases/tag/v0.2.0
 
 I built this for Kiroween 2026, Costume Contest. The code is MIT licensed. If you run a local AI gateway, I would like to hear what the face gets wrong.
 
