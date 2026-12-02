@@ -10,3 +10,6 @@ $add = '<script type="module" src="/wails/runtime.js"></script>' + "`n" +
        '<div id="drag" style="position:fixed;left:0;top:0;width:100%;height:100%;--wails-draggable:drag;--custom-contextmenu:main"></div>' + "`n"
 [IO.File]::WriteAllText($dst, $s.Replace($marker, $add + $marker))
 "synced " + (Get-Item $dst).Length + " bytes"
+# the settings page for other gateways is copied as it is (no Wails runtime needed: it only calls /api/gateways)
+Copy-Item (Join-Path $PSScriptRoot '..\..\web\gateways.html') (Join-Path $PSScriptRoot 'frontend\dist\gateways.html') -Force
+"copied gateways.html"

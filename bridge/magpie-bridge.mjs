@@ -113,7 +113,7 @@ export function parseTokens(usage) {
 const state = {
   probe: 'none', failures: 0, active: [], waiting: 0,
   events: [], errTimes: [], seq: 0, seen: new Map(), firstRows: true,
-  usedProviders: new Map(), quota: null, quotas: [], tps: 0, tokens: { in: 0, out: 0 }
+  usedProviders: new Map(), quota: null, quotas: [], subs: [], tps: 0, tokens: { in: 0, out: 0 }
 };
 
 /* Turns one poll of the request list into pulses. Pure apart from the state object it is given.
@@ -177,6 +177,8 @@ const pollQuotas = () => guarded('quota', async () => {
   const j = await getJson(CFG.apiBase + '/quotas?kept=1');
   if (!j || !Array.isArray(j.data)) return;
   const list = pickQuotas(j.data, [...state.usedProviders.keys()], CFG.extraProviders);
+  const everyone = [...new Set((Array.isArray(j.data) ? j.data : []).map((d) => d && d.provider).filter((p) => typeof p === 'string' && /^[a-zA-Z0-9_.-]{1,24}$/.test(p)))];
+  state.subs = pickQuotas(j.data, everyone, [], 40);
   if (list.length) { state.quotas = list; state.quota = list[0]; }
 });
 
@@ -203,6 +205,7 @@ export function snapshot(now = Date.now()) {
     storm: r.storm,
     quota: safeQuota(state.quota),
     quotas: (Array.isArray(state.quotas) ? state.quotas : []).slice(0, 6).map(safeQuota).filter((q) => q.provider),
+    subs: (Array.isArray(state.subs) ? state.subs : []).slice(0, 40).map(safeQuota).filter((q) => q.provider),
     tps: Number.isFinite(Number(state.tps)) && Number(state.tps) > 0 ? Math.round(Number(state.tps) * 10) / 10 : 0,
     tokens: parseTokens(state.tokens && { input: state.tokens.in, output: state.tokens.out }),
     events: state.events.filter((e) => now - e.t < 20000).map((e) => ({ seq: e.seq, ageMs: now - e.t, err: !!e.err, ms: cleanMs(e.ms) })),
@@ -281,7 +284,7 @@ function selfTest() {
     const bad = ['@', 'secret', 'sk-', 'example', 'private', 'session', 'agent', 'host', 'email'].filter((w) => txt.toLowerCase().includes(w));
     const top = Object.keys(snapshot()).sort().join(',');
     if (bad.length) return 'leaked: ' + bad.join(',');
-    return top === 'at,errors30,events,inflight,oldestS,probe,queued,quota,quotas,storm,tokens,tps,waiting' ? true : 'unexpected fields: ' + top;
+    return top === 'at,errors30,events,inflight,oldestS,probe,queued,quota,quotas,storm,subs,tokens,tps,waiting' ? true : 'unexpected fields: ' + top;
   });
   check('one quota per provider you use, tightest first; the first one is the face-pale quota', () => {
     const data = [

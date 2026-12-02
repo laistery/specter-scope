@@ -4,7 +4,10 @@ Specter Scope is a see-through, always-on-top window where a costumed character 
 The spec is in `.kiro/specs/specter-scope/`. These are the rules that must hold in every change.
 
 ## Never leak, never write
-- The reader only issues **GET** requests to the gateway. It never writes to it.
+- The reader only issues **GET** requests to the gateways it reads: the local Magpie, and any extra gateway the user adds. It never writes to any of them.
+- An extra gateway's **key** lives only in the operating system's credential store (Windows Credential Manager). It is sent only in the
+  `Authorization` header, only to the address the user typed. Redirects are never followed. A key never goes into a settings file, the snapshot,
+  the page, a log or an error message. Plain http is accepted only for localhost. A test checks all of this with a fake gateway.
 - What reaches the page is a **fixed-shape snapshot of numbers, flags and provider ids**. Do not add a field that could carry an
   e-mail address, key, host, account, session id, prompt, reply or file path. If a new number is needed, add it to the allow-list
   in the Go snapshot, the Node bridge, **and** their tests that feed secrets in on purpose and check nothing comes out.

@@ -25,6 +25,7 @@ type Look struct {
 	Motion   string            `json:"motion"`
 	Quiet    bool              `json:"quiet"`
 	View     string            `json:"view"` // large or small
+	Sub      string            `json:"sub"`  // the subscription the face follows: "auto" (the tightest) or a provider id
 }
 
 var motionLevels = map[string]bool{"calm": true, "lively": true, "show": true}
@@ -49,6 +50,9 @@ func CleanLook(in Look) Look {
 		out.Motion = in.Motion
 	}
 	out.Quiet = in.Quiet
+	if in.Sub == "auto" || providerID.MatchString(in.Sub) {
+		out.Sub = in.Sub
+	}
 	if ValidView(in.View) {
 		out.View = in.View
 	}
@@ -91,7 +95,7 @@ func LoadSettings(path string) *Settings {
 func (s *Settings) Get() Look {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	cp := Look{Skin: s.cur.Skin, Motion: s.cur.Motion, Quiet: s.cur.Quiet, View: s.cur.View, Variants: map[string]string{}}
+	cp := Look{Skin: s.cur.Skin, Motion: s.cur.Motion, Quiet: s.cur.Quiet, View: s.cur.View, Sub: s.cur.Sub, Variants: map[string]string{}}
 	for k, v := range s.cur.Variants {
 		cp.Variants[k] = v
 	}

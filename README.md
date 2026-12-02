@@ -64,9 +64,15 @@ Pumpkin doll (default), black cat, mummy, gingerbread man. `S` changes the skin,
 ![Small view](docs/img/small.png)
 - **Right-click** for skin, colour, motion, simulated trouble, quiet mode, always on top, start with Windows, reset position, hide to tray, quit.
 
+## Choosing what it shows
+
+- **Subscription (right-click menu):** *Auto (providers in use)*, which follows the tightest of the providers you are using, or any one provider the gateway reports. The choice is saved, and the number and the status line always name the provider and say what is left.
+- **Other gateways... (right-click menu):** add another Magpie-compatible gateway with its address and a read key. Up to five. Plain http only for localhost. The key goes to the Windows credential store and is never shown again. A gateway that stops answering drops out of the list at the next update.
+- The providers in the menu are the ones your gateways report. `QUOTA_PROVIDERS` still adds providers to the quota list at start-up.
+
 ## Privacy: it only looks
 
-- It sends only **GET** requests to your gateway and never writes to it.
+- It sends only **GET** requests to the gateways it reads (your Magpie, and any extra gateway you add) and never writes to them. An extra gateway's key is kept in the Windows credential store, sent only to the address you typed, and never shown again.
 - Only a fixed list of numbers and provider ids ever reaches the screen. Accounts, keys, e-mail addresses, hosts, session ids, prompts and replies are never decoded into anything. Tests feed secrets in on purpose and check nothing comes out.
 - It opens **no network port**. The page and the reader talk inside the window.
 - It shows no money amounts and uses no pop-ups.
@@ -131,7 +137,7 @@ The executable is about 12 MB.
 ## Known limits
 
 - Windows only for the desktop client (the page runs anywhere).
-- Magpie only. The reader is small and isolated (`magpie.go`, `bridge/magpie-bridge.mjs`); another gateway means another reader.
+- Magpie is the main source. An extra gateway must speak Magpie's quota endpoint (`/v1/magpie/quotas`) with a read key. There are no adapters for individual vendors yet, so a vendor is shown only through a gateway that already reports it.
 - The tray icon and tray menu, and resizing by dragging an edge, have not been exercised by any test (the program starts and runs with them; nobody has looked at them closely yet).
 - Motion was checked on still images and by watching, not by an automated test of how it looks over time.
 

@@ -15,6 +15,9 @@ import (
 
 var plainWord = regexp.MustCompile(`^[a-z]{1,16}$`)
 
+// plainID is for provider ids (lowercase letters, digits, dash, dot, underscore) in the subscription menu.
+var plainID = regexp.MustCompile(`^[a-z0-9_.-]{1,24}$`)
+
 type UI struct {
 	app *application.App
 	win *application.WebviewWindow
@@ -32,18 +35,25 @@ type UI struct {
 	onTop   bool
 	saveWin func()
 	reset   func()
+
+	// subscription menu: "auto" plus the provider ids the poller saw; subList is what the menu currently shows
+	subMenu      *application.Menu
+	subItems     map[string]*application.MenuItem
+	subList      []string
+	lastSub      string
+	openGateways func()
 }
 
 func NewUI(app *application.App, win *application.WebviewWindow, onTop bool, saveWin func(), reset func()) *UI {
 	u := &UI{app: app, win: win, onTop: onTop, saveWin: saveWin, reset: reset,
-		skinItems: map[string]*application.MenuItem{}, motionItems: map[string]*application.MenuItem{}, viewItems: map[string]*application.MenuItem{}}
+		skinItems: map[string]*application.MenuItem{}, motionItems: map[string]*application.MenuItem{}, viewItems: map[string]*application.MenuItem{}, subItems: map[string]*application.MenuItem{}}
 	u.build()
 	return u
 }
 
 // js runs one fixed call in the page. Both words are plain lowercase words from the catalog or from this file.
 func (u *UI) js(cmd, arg string) {
-	if !plainWord.MatchString(cmd) || !plainWord.MatchString(arg) {
+	if !plainWord.MatchString(cmd) || !(plainWord.MatchString(arg) || plainID.MatchString(arg)) {
 		return
 	}
 	u.win.ExecJS("window.__menu&&window.__menu('" + cmd + "','" + arg + "')")
@@ -112,6 +122,9 @@ func (u *UI) build() {
 		u.motionItems[id] = it
 	}
 
+	u.subMenu = u.cm.AddSubmenu("Subscription")
+	u.fillSubs(nil)
+
 	sim := u.cm.AddSubmenu("Simulate trouble")
 	for _, e := range []struct{ label, kind string }{
 		{"Slow request", "slow"}, {"Stalled request", "stall"}, {"API errors", "errors"}, {"Line lost", "lost"}, {"A minute of everything", "chaos"},
@@ -134,6 +147,11 @@ func (u *UI) build() {
 		})
 	}
 	u.cm.AddSeparator()
+	u.cm.Add("Other gateways...").OnClick(func(*application.Context) {
+		if u.openGateways != nil {
+			u.openGateways()
+		}
+	})
 	u.cm.Add("Reset position").OnClick(func(*application.Context) { u.reset() })
 	u.cm.Add("Hide to tray").OnClick(func(*application.Context) { u.win.Hide() })
 	u.cm.Add("Quit   Ctrl+Q").OnClick(func(*application.Context) { u.Quit() })
@@ -190,11 +208,75 @@ func (u *UI) apply(l Look) {
 		it.SetChecked(id == viewOf(l))
 	}
 	u.quietItem.SetChecked(l.Quiet)
+	u.lastSub = l.Sub
+	u.tickSubs()
 	u.cm.Update()
 }
 
 // Sync is called when the page saved a new choice; it moves the ticks on the main thread.
 func (u *UI) Sync(l Look) { application.InvokeSync(func() { u.apply(l) }) }
+
+// fillSubs rebuilds the subscription submenu: "auto" first, then one radio per provider id.
+// Only call it on the main thread (SetSubscriptions does that).
+func (u *UI) fillSubs(list []string) {
+	if u.subMenu == nil {
+		return
+	}
+	u.subMenu.Clear()
+	u.subItems = map[string]*application.MenuItem{}
+	auto := u.subMenu.AddRadio("Auto (providers in use)", true)
+	auto.OnClick(func(*application.Context) { u.js("sub", "auto") })
+	u.subItems["auto"] = auto
+	for _, id := range list {
+		pid := id
+		it := u.subMenu.AddRadio(pid, false)
+		it.OnClick(func(*application.Context) { u.js("sub", pid) })
+		u.subItems[pid] = it
+	}
+	u.tickSubs()
+}
+
+// tickSubs moves the subscription ticks to the saved choice (auto when nothing is chosen or it is not listed).
+func (u *UI) tickSubs() {
+	sel := u.lastSub
+	if _, ok := u.subItems[sel]; !ok {
+		sel = "auto"
+	}
+	for id, it := range u.subItems {
+		it.SetChecked(id == sel)
+	}
+}
+
+// SetSubscriptions is called from the poller's side when the set of providers changes. It is cheap when nothing changed.
+func (u *UI) SetSubscriptions(all []string) {
+	// only ids the page would accept (the menu sends them back to the page as words)
+	list := []string{}
+	for _, id := range all {
+		if plainID.MatchString(id) && id != "auto" {
+			list = append(list, id)
+		}
+	}
+	application.InvokeSync(func() {
+		if equalStrings(list, u.subList) {
+			return
+		}
+		u.subList = append([]string(nil), list...)
+		u.fillSubs(list)
+		u.cm.Update()
+	})
+}
+
+func equalStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
 
 // InitialSync is for before the app runs.
 func (u *UI) InitialSync(l Look) { u.apply(l) }

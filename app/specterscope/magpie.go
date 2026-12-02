@@ -251,6 +251,7 @@ type Snapshot struct {
 	Tokens   Tokens   `json:"tokens"`
 	Kiro     KiroSnap `json:"kiro"`
 	Events   []Event  `json:"events"`
+	Subs     []Quota  `json:"subs"` // every provider's tightest window (up to 40): what the menu can follow
 	At       int64    `json:"at"`
 }
 
@@ -284,6 +285,14 @@ type Poller struct {
 	quotas    []Quota
 	tps       float64
 	tokens    Tokens
+
+	// extra gateways (gateways.go): the list is read at each poll, the keys come from the credential store,
+	// and extra holds each enabled gateway's quotas from the last poll (a gateway that fails drops out)
+	gateways func() []Gateway
+	keys     KeyStore
+	extra    map[string][]ProviderQuota
+	// every provider the last poll saw, with its tightest window: the menu picks from these, not only from quotas
+	allQuotas []Quota
 }
 
 func NewPoller(cfg Config) *Poller {
@@ -446,7 +455,10 @@ func (p *Poller) pollQuotas() {
 			} `json:"windows"`
 		} `json:"data"`
 	}
-	if !p.getJSON(p.cfg.APIBase+"/quotas?kept=1", &q) {
+	localOK := p.getJSON(p.cfg.APIBase+"/quotas?kept=1", &q)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !localOK && len(p.extra) == 0 {
 		return
 	}
 	list := make([]ProviderQuota, 0, len(q.Data))
@@ -459,13 +471,24 @@ func (p *Poller) pollQuotas() {
 		}
 		list = append(list, pq)
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	// the extra gateways add their providers; their providers are always shown, like the extra ones from QUOTA_PROVIDERS
+	extraNames := append([]string(nil), p.cfg.ExtraProviders...)
+	for _, lst := range p.extra {
+		list = append(list, lst...)
+		for _, pq := range lst {
+			extraNames = append(extraNames, pq.Provider)
+		}
+	}
 	used := map[string]bool{}
 	for prov := range p.used {
 		used[prov] = true
 	}
-	if qs := PickQuotas(list, used, p.cfg.ExtraProviders, 6); len(qs) > 0 {
+	everyone := map[string]bool{}
+	for _, pq := range list {
+		everyone[pq.Provider] = true
+	}
+	p.allQuotas = PickQuotas(list, everyone, nil, 40)
+	if qs := PickQuotas(list, used, extraNames, 6); len(qs) > 0 {
 		p.quotas = qs
 		best := qs[0]
 		p.quota = &best
@@ -521,7 +544,7 @@ func (p *Poller) Snapshot() Snapshot {
 		kiro = p.Kiro.Snapshot()
 	}
 	return Snapshot{Probe: p.probe, Inflight: inflight, OldestS: oldest, Waiting: p.waiting, Queued: queued,
-		Errors30: e30, Storm: storm, Quota: q, Quotas: quotas, Tps: tps, Tokens: p.tokens, Kiro: kiro, Events: events, At: now}
+		Errors30: e30, Storm: storm, Quota: q, Quotas: quotas, Tps: tps, Tokens: p.tokens, Kiro: kiro, Events: events, Subs: append([]Quota{}, p.allQuotas...), At: now}
 }
 
 // Start polls in the background until ctx is cancelled.
@@ -545,6 +568,7 @@ func (p *Poller) Start(ctx context.Context) {
 	run(1*time.Second, p.pollConcurrency)
 	run(3*time.Second, p.pollRequests)
 	run(20*time.Second, p.pollQuotas)
+	run(20*time.Second, p.pollGateways)
 	run(30*time.Second, p.pollTokens)
 }
 

@@ -7,8 +7,10 @@ import (
 	"embed"
 	"log"
 	"os"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 // The page is embedded into the executable; nothing is loaded from the network.
@@ -23,6 +25,10 @@ func main() {
 	// Read-only poller for the local Magpie. The page asks it for /api/state inside the window;
 	// no network port is opened.
 	poller := NewPoller(LoadConfig())
+	// other gateways the user added (address and key in the settings window); their keys stay in the credential store
+	gateways := NewGatewayStore(DefaultGatewaysPath(), osKeyStore{}, nil)
+	poller.gateways = gateways.Get
+	poller.keys = osKeyStore{}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	poller.Start(ctx)
@@ -37,7 +43,7 @@ func main() {
 		Name:        "Specter Scope",
 		Description: "A tiny always-on-top monitor for your AI gateway",
 		Assets: application.AssetOptions{
-			Handler: poller.Handler(settings.Handler(application.AssetFileServerFS(assets))),
+			Handler: poller.Handler(settings.Handler(gateways.Handler(application.AssetFileServerFS(assets)))),
 		},
 		// Starting it a second time just brings the first window forward.
 		SingleInstance: &application.SingleInstanceOptions{
@@ -104,6 +110,24 @@ func main() {
 		save()
 	})
 	ui.InitialSync(settings.Get())
+
+	// the settings window for other gateways: created hidden, shown from the menu, and only hidden (never destroyed) on close
+	gwWin := app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Name:   "gateways",
+		Title:  "Specter Scope: other gateways",
+		URL:    "/gateways.html",
+		Width:  480,
+		Height: 560,
+		Hidden: true,
+	})
+	gwWin.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		e.Cancel()
+		gwWin.Hide()
+	})
+	ui.openGateways = func() {
+		gwWin.Show()
+		gwWin.Focus()
+	}
 	// When the page saves a different view (scroll wheel, menu, key V), the window takes that view's size.
 	settings.OnChange = func(l Look) {
 		ui.Sync(l)
@@ -118,6 +142,13 @@ func main() {
 	mem = startWindowMemory(winStatePath, native, func() string { return viewOf(settings.Get()) },
 		ui.OnTop, func(b bool) { ui.SetOnTop(b) })
 	giveFocusBack(prevForeground, native, func() bool { return false })
+
+	// the right-click menu's subscription list follows the providers the poller sees (cheap when unchanged)
+	go func() {
+		for range time.Tick(3 * time.Second) {
+			ui.SetSubscriptions(poller.Subscriptions())
+		}
+	}()
 
 	if err := app.Run(); err != nil {
 		log.Fatal(err)

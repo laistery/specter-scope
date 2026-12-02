@@ -222,7 +222,7 @@ func TestSnapshot_OnlyAllowListedFields(t *testing.T) {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	if got := strings.Join(keys, ","); got != "at,errors30,events,inflight,kiro,oldestS,probe,queued,quota,quotas,storm,tokens,tps,waiting" {
+	if got := strings.Join(keys, ","); got != "at,errors30,events,inflight,kiro,oldestS,probe,queued,quota,quotas,storm,subs,tokens,tps,waiting" {
 		t.Fatalf("unexpected fields: %s", got)
 	}
 	q := m["quota"].(map[string]any)

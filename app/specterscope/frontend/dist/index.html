@@ -804,12 +804,13 @@ function nextVariant(skinId, vid) {
 }
 /* what was stored last time; anything that is not a known skin or variant is dropped */
 function parseLook(text) {
-  var out = { skin: null, variants: {}, motion: null, quiet: false, view: null };
+  var out = { skin: null, variants: {}, motion: null, quiet: false, view: null, sub: null };
   try {
     var o = JSON.parse(text);
     if (o && typeof o === 'object') {
       if (isSkin(o.skin)) out.skin = o.skin;
       if (isView(o.view)) out.view = o.view;
+      if (isSub(o.sub)) out.sub = o.sub;
       if (isMotion(o.motion)) out.motion = o.motion;
       out.quiet = o.quiet === true;
       if (o.variants && typeof o.variants === 'object') SKIN_ORDER.forEach(function (s) { if (isVariant(s, o.variants[s])) out.variants[s] = o.variants[s]; });
@@ -817,7 +818,7 @@ function parseLook(text) {
   } catch (e) { /* unreadable: start from the defaults */ }
   return out;
 }
-function lookToString() { return JSON.stringify({ skin: SKIN.id, variants: LOOK.variants, motion: motion, quiet: quiet, view: viewMode }); }
+function lookToString() { return JSON.stringify({ skin: SKIN.id, variants: LOOK.variants, motion: motion, quiet: quiet, view: viewMode, sub: subPin }); }
 function variantEntry(skinId, vid) { var list = VARIANTS[skinId]; for (var i = 0; i < list.length; i++) if (list[i].id === vid) return list[i]; return list[0]; }
 /* switch to a skin and one of its colour variants */
 function setLook(skinId, variantId) {
@@ -938,19 +939,21 @@ function compactNum(n) {
   return (n / 1e9).toFixed(1) + 'B';
 }
 /* The pages of the third box, from the numbers the gateway gives. Nothing here is a fault state. */
+/* the name that goes in front of a number on the small strip and in the status line: the provider id, short */
+function shortProvider(p) { return p ? String(p).toUpperCase().slice(0, 6) : 'QUOTA'; }
 function metricPages(inp) {
   var pages = [], list = (inp.quotas && inp.quotas.length) ? inp.quotas : [{ pct: inp.quota, provider: inp.qLabel || '' }];
   list.forEach(function (q) {
     var lv = levelOf(q.pct), qcol = col(lv === 'ok' ? 'ok' : (lv === 'warn' ? 'warn' : 'crit'));
-    pages.push({ kind: 'quota', label: String(q.provider).toLowerCase() === 'kiro' ? 'KIRO CREDITS' : (q.provider ? 'QUOTA ' + String(q.provider).toUpperCase().slice(0, 10) : 'QUOTA LEFT'), word: Math.round(q.pct) + '%',
+    pages.push({ kind: 'quota', short: shortProvider(q.provider), label: String(q.provider).toLowerCase() === 'kiro' ? 'KIRO CREDITS' : (q.provider ? 'QUOTA ' + String(q.provider).toUpperCase().slice(0, 10) : 'QUOTA LEFT'), word: Math.round(q.pct) + '%',
       color: qcol, sub: lv === 'ok' ? '' : lv.toUpperCase(), border: lv === 'ok' ? col('grid') : qcol, bar: q.pct });
   });
   var tps = Number(inp.tps) || 0;
-  pages.push({ kind: 'tps', label: 'TOKENS / S', word: tps > 0 ? (tps >= 100 ? String(Math.round(tps)) : tps.toFixed(1)) : '--',
+  pages.push({ kind: 'tps', short: 'TPS', label: 'TOKENS / S', word: tps > 0 ? (tps >= 100 ? String(Math.round(tps)) : tps.toFixed(1)) : '--',
     color: tps > 0 ? col('orange') : col('muted'), sub: tps > 0 ? 'recent calls' : 'none lately', border: col('grid'), bar: null });
   if (inp.tokens) {
     var tin = Number(inp.tokens.in) || 0, tout = Number(inp.tokens.out) || 0;
-    pages.push({ kind: 'tokens', label: 'TOKENS TODAY', word: compactNum(tin + tout), color: col('text'),
+    pages.push({ kind: 'tokens', short: 'TODAY', label: 'TOKENS TODAY', word: compactNum(tin + tout), color: col('text'),
       sub: 'in ' + compactNum(tin) + ' / out ' + compactNum(tout), border: col('grid'), bar: null });
   }
   return pages;
@@ -1049,9 +1052,9 @@ function drawShield(c, state) {
 function cardRect(W, H, cardH) { return { x: 6, y: H - cardH, w: W - 12, h: cardH - 4 }; }
 /* the number on the strip, with just enough unit to tell the pages apart (the toast names the page on a click) */
 function miniValue(pg) {
-  if (pg.kind === 'tps') return pg.word === '--' ? '--' : pg.word + '/s';
-  if (pg.kind === 'tokens') return pg.word + ' tok';
-  return pg.word;
+  /* every number carries its name, so the strip always says what it measures: KIRO 80%, TPS 12.3/s, TODAY 1.2K */
+  if (pg.kind === 'tps') return pg.short + ' ' + (pg.word === '--' ? '--' : pg.word + '/s');
+  return pg.short + ' ' + pg.word;
 }
 function drawSmallCard(c, W, H, L, inp, state) {
   if (L.panelA < 0.01) return;
@@ -1070,8 +1073,8 @@ function drawSmallCard(c, W, H, L, inp, state) {
     c.fillStyle = shield.broken ? col(flash ? 'warn' : 'crit') : (shield.v < 35 ? col('warn') : col('shield')); c.fillRect(sx, sy, inner * clamp01(shield.v / 100), 4);
   }
   /* the word and the number */
-  txt(c, st.word, sx, y0 + 25, 12, st.color, 'left', true, Math.round(inner * 0.58));
-  txt(c, miniValue(pg), sx + inner, y0 + 25, 12, pg.color, 'right', true, Math.round(inner * 0.4));
+  txt(c, st.word, sx, y0 + 25, 12, st.color, 'left', true, Math.round(inner * 0.46));
+  txt(c, miniValue(pg), sx + inner, y0 + 25, 12, pg.color, 'right', true, Math.round(inner * 0.54));
   /* Kiro's hooks say it is busy */
   if (live.kiroActive) {
     c.fillStyle = col('bg', 0.8); c.fillRect(x0 + w - 70, y0 - 15, 70, 13);
@@ -1368,11 +1371,35 @@ function usingDemo() { return live.on && sourceChoice(live.everUp, live.snap ? l
 /* the stall thresholds belong to the data: real requests are slow, the demo script is quick */
 function thresholdsFor(real) { return real ? { u: 120, g: 300 } : { u: 45, g: 90 }; }
 /* pure: a bridge snapshot (or nothing yet) -> the inputs the state machine understands */
-function mapSnapshot(snap, ageMs) {
+/* pure: which subscription the face follows. "auto", or a chosen id that is not in the list right now, keeps the tightest.
+   A chosen one moves to the front, so the face, the status line and the first page all show it. */
+function pickSubscription(quota, quotas, sub, all) {
+  var list = Array.isArray(quotas) ? quotas.slice() : [];
+  /* a chosen provider is looked up in every provider the gateway reports (all), not only in the quotas in use */
+  var pool = Array.isArray(all) && all.length ? all : list;
+  var hit = null;
+  if (sub && sub !== 'auto') for (var i = 0; i < pool.length; i++) if (pool[i] && pool[i].provider === sub) { hit = pool[i]; break; }
+  if (!hit) return { pct: quota.pct, provider: quota.provider, quotas: list };
+  return { pct: hit.pct, provider: hit.provider, quotas: [hit].concat(list.filter(function (q) { return q.provider !== hit.provider; })) };
+}
+/* a subscription choice as stored and as sent from the menu: "auto" or a provider id the menu can show */
+function isSub(v) {
+  if (typeof v !== 'string' || v.length < 1 || v.length > 24) return false;
+  if (v === 'auto') return true;
+  for (var i = 0; i < v.length; i++) {
+    var c = v.charCodeAt(i);
+    var ok = (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 95 || c === 46 || c === 45;   /* a-z 0-9 _ . - */
+    if (!ok) return false;
+  }
+  return true;
+}
+var subPin = 'auto';
+function mapSnapshot(snap, ageMs, sub) {
   var none = { probe: 'none', inflight: 0, stallS: 0, errors30: 0, storm: false, quota: 100, qLabel: '', quotas: [], tps: 0, tokens: null };
   if (!snap) return none;
-  var q = snap.quota || { pct: 100, provider: '' };
-  var extra = { quotas: Array.isArray(snap.quotas) ? snap.quotas : [], tps: Number(snap.tps) || 0, tokens: snap.tokens || null };
+  var pick = pickSubscription(snap.quota || { pct: 100, provider: '' }, snap.quotas, sub, snap.subs);
+  var q = { pct: pick.pct, provider: pick.provider };
+  var extra = { quotas: pick.quotas, tps: Number(snap.tps) || 0, tokens: snap.tokens || null };
   if (ageMs > 4000 || snap.probe === 'lost') return { probe: 'lost', inflight: 0, stallS: 0, errors30: 0, storm: false, quota: q.pct, qLabel: q.provider, quotas: extra.quotas, tps: 0, tokens: extra.tokens };
   if (snap.probe !== 'up') return none;
   return { probe: 'up', inflight: snap.inflight, stallS: snap.oldestS, errors30: snap.errors30, storm: !!snap.storm, quota: q.pct, qLabel: q.provider, quotas: extra.quotas, tps: extra.tps, tokens: extra.tokens };
@@ -1381,7 +1408,7 @@ function liveInputs() {
   var snap = live.snap;
   /* Magpie never seen yet: that is "waiting", not "line lost" */
   if (snap && !live.everUp && snap.probe === 'lost') snap = Object.assign({}, snap, { probe: 'none' });
-  return mapSnapshot(snap, snap ? performance.now() - live.okAt : 0);
+  return mapSnapshot(snap, snap ? performance.now() - live.okAt : 0, subPin);
 }
 function ingestEvents(evs) {
   evs.forEach(function (e) {
@@ -1532,7 +1559,8 @@ function drawPlate(c, W) {
 function statusLine(inp, state) {
   var d = derive(inp, state), apiBad = d.api !== 'CALM' && d.api !== '--', parts = [d.work];
   if (apiBad) parts.push(d.api);
-  if (state !== 'waiting' && state !== 'offline') parts.push((inp.qLabel ? String(inp.qLabel).toUpperCase().slice(0, 10) + ' ' : '') + Math.round(inp.quota) + '%');
+  /* the number says what it is: which subscription, and that it is what is left */
+  if (state !== 'waiting' && state !== 'offline') parts.push(shortProvider(inp.qLabel) + ' ' + Math.round(inp.quota) + '% LEFT');
   return { text: parts.join('  |  '), color: apiBad ? d.acol : d.wcol };
 }
 /* everything that hides until the mouse is over the window: title, state list, raw inputs, caption, key hints */
@@ -1686,6 +1714,7 @@ function applyMenu(cmd, arg) {
   if (cmd === 'skin' && isSkin(arg)) { setLook(arg); saveLook(); showToast(lookName().toUpperCase()); }
   else if (cmd === 'colour' && isVariant(SKIN.id, arg)) { setLook(SKIN.id, arg); saveLook(); showToast(lookName().toUpperCase()); }
   else if (cmd === 'motion' && isMotion(arg)) { motion = arg; saveLook(); showToast('MOTION: ' + arg.toUpperCase()); }
+  else if (cmd === 'sub' && isSub(arg)) { subPin = arg; saveLook(); showToast('SUBSCRIPTION: ' + (arg === 'auto' ? 'TIGHTEST' : arg.toUpperCase())); }
   else if (cmd === 'view' && (isView(arg) || arg === 'toggle')) { setView(arg === 'toggle' ? nextView(viewMode) : arg); }
   else if (cmd === 'quiet' && arg === 'toggle') { quiet = !quiet; saveLook(); showToast(quiet ? 'QUIET MODE ON' : 'QUIET MODE OFF'); }
   else if (cmd === 'sim' && arg === 'chaos') { toggleChaos(); showToast(chaos ? 'A MINUTE OF EVERYTHING' : 'SIMULATION OFF'); }
@@ -1945,7 +1974,7 @@ function runSelfTest() {
   check('small view: the number on the strip says which page it is, with a short unit', function () {
     var p = metricPages({ probe: 'up', quota: 80, quotas: [{ pct: 80, provider: 'kiro' }], tps: 12.34, tokens: { in: 1000, out: 234 } });
     var v = p.map(miniValue);
-    return v.join() === '80%,12.3/s,1.2K tok' && miniValue({ kind: 'tps', word: '--' }) === '--' ? true : v.join();
+    return v.join() === 'KIRO 80%,TPS 12.3/s,TODAY 1.2K' && miniValue({ kind: 'tps', short: 'TPS', word: '--' }) === 'TPS --' ? true : v.join();
   });
   check('small view: the bust stays above the strip at every size and idle blend, and the strip is a fixed height', function () {
     if (cardHeight(180) !== MINI_H || cardHeight(2000) !== MINI_H) return 'the strip is a fixed height';
@@ -2026,6 +2055,37 @@ function runSelfTest() {
     }
     metric.idx = keepIdx; live.kiroActive = keepKiro;
     return res;
+  });
+  check('subscriptions: the tightest by default; a chosen one that is listed moves to the front; a missing one falls back', function () {
+    var q = { pct: 20, provider: 'minimax' }, list = [{ pct: 20, provider: 'minimax' }, { pct: 60, provider: 'kiro' }, { pct: 90, provider: 'mistral' }];
+    var a = pickSubscription(q, list, 'auto');
+    if (a.provider !== 'minimax' || a.pct !== 20 || a.quotas[0].provider !== 'minimax') return 'auto: ' + JSON.stringify(a);
+    var b = pickSubscription(q, list, 'kiro');
+    if (b.provider !== 'kiro' || b.pct !== 60 || b.quotas[0].provider !== 'kiro' || b.quotas.length !== 3) return 'kiro: ' + JSON.stringify(b);
+    var c = pickSubscription(q, list, 'gone-away');
+    if (c.provider !== 'minimax') return 'a missing choice must fall back to the tightest';
+    if (!isSub('auto') || !isSub('workbuddy-ai') || isSub('Kiro') || isSub('a b') || isSub('../x') || isSub('') || isSub(null)) return 'isSub';
+    var m = mapSnapshot({ probe: 'up', inflight: 0, oldestS: 0, errors30: 0, storm: false, quota: q, quotas: list, tps: 0, tokens: null }, 0, 'mistral');
+    if (m.qLabel !== 'mistral' || m.quota !== 90 || m.quotas[0].provider !== 'mistral') return 'mapSnapshot follows the choice';
+    var before = subPin;
+    applyMenu('sub', 'kiro');
+    var ok = subPin === 'kiro';
+    applyMenu('sub', '../../etc');
+    ok = ok && subPin === 'kiro';
+    subPin = before;
+    return ok ? true : 'applyMenu sub: the choice must be stored, and junk refused';
+  });
+  check('subscriptions: a provider that is not in use still shows its own number when chosen', function () {
+    var inUse = [{ pct: 20, provider: 'minimax' }], all = [{ pct: 20, provider: 'minimax' }, { pct: 9.8, provider: 'dumate' }];
+    var d = pickSubscription({ pct: 20, provider: 'minimax' }, inUse, 'dumate', all);
+    if (d.provider !== 'dumate' || d.pct !== 9.8 || d.quotas[0].provider !== 'dumate') return JSON.stringify(d);
+    return true;
+  });
+  check('subscriptions: the status line and the strip name the subscription and say what is left', function () {
+    var st = statusLine({ probe: 'up', inflight: 0, stallS: 0, errors30: 0, storm: false, quota: 80, qLabel: 'kiro', quotas: [], tps: 0, tokens: null }, 'asleep');
+    if (st.text.indexOf('KIRO 80% LEFT') < 0) return 'status: ' + st.text;
+    var pg = metricPages({ probe: 'up', quota: 33, qLabel: 'mistral', quotas: [{ pct: 33, provider: 'mistral' }], tps: 0, tokens: null })[0];
+    return miniValue(pg) === 'MISTRA 33%' ? true : 'strip: ' + miniValue(pg);
   });
   check('idle view: only a long sleep with a still mouse goes compact; anything else wakes him', function () {
     var T0 = 100000, M = 30000;
@@ -2513,6 +2573,7 @@ function start() {
     if (lk.quiet) quiet = true;
     if (isMotion(lk.motion)) motion = lk.motion;
     if (isView(lk.view)) viewMode = lk.view;
+    if (isSub(lk.sub)) subPin = lk.sub;
     if (isView(qs.get('view'))) viewMode = qs.get('view');
     if (isMotion(qs.get('motion'))) motion = qs.get('motion');
     else if (!IS_CLIENT && !lk.motion) motion = 'lively';          /* the web demo shows the reactions; the desktop client starts calm */

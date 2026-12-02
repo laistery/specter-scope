@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Specter Scope: other gateways</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; padding: 18px; background: #161319; color: #e9e4f0; font: 13px/1.45 ui-monospace, Consolas, monospace; }
+  h1 { font-size: 15px; margin: 0 0 6px; }
+  p.lead { color: #9b93a8; margin: 0 0 14px; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
+  th, td { text-align: left; padding: 5px 4px; border-bottom: 1px solid #2c2734; vertical-align: top; }
+  th { color: #9b93a8; font-weight: normal; }
+  td.addr { word-break: break-all; }
+  .muted { color: #9b93a8; }
+  form { display: grid; grid-template-columns: 110px 1fr; gap: 8px 10px; align-items: center; }
+  input[type=text], input[type=url], input[type=password] { background: #0e0c11; color: #e9e4f0; border: 1px solid #3a3446; border-radius: 4px; padding: 6px; font: inherit; }
+  button { background: #2b2636; color: #e9e4f0; border: 1px solid #4a4358; border-radius: 4px; padding: 6px 12px; font: inherit; cursor: pointer; }
+  button:hover { background: #3a3446; }
+  .row { grid-column: 1 / -1; display: flex; gap: 10px; align-items: center; }
+  #status { min-height: 1.4em; margin-top: 10px; }
+  #status.bad { color: #ff8a8a; }
+  #status.ok { color: #9be39b; }
+</style>
+</head>
+<body>
+<h1>Other gateways</h1>
+<p class="lead">Add another Magpie-compatible gateway, on this computer or another, to show its quotas as well. Its key is kept in the Windows credential store and is never shown again. This window only reads quotas; it never changes the gateway.</p>
+
+<table>
+  <thead><tr><th>Name</th><th>Address</th><th>On</th><th>Key</th><th></th></tr></thead>
+  <tbody id="list"><tr><td colspan="5" class="muted">Loading...</td></tr></tbody>
+</table>
+
+<form id="form">
+  <label for="name">Name</label>
+  <input id="name" type="text" maxlength="24" pattern="[a-z0-9][a-z0-9-]{0,23}" placeholder="e.g. office" required>
+
+  <label for="url">Address</label>
+  <input id="url" type="url" maxlength="200" placeholder="https://gateway.example.com  or  http://localhost:3425" required>
+
+  <label for="key">Key</label>
+  <input id="key" type="password" maxlength="512" autocomplete="off" placeholder="read key (leave empty to keep the stored key)">
+
+  <label for="on">Show it</label>
+  <input id="on" type="checkbox" checked>
+
+  <div class="row">
+    <button type="submit">Save gateway</button>
+    <span class="muted">Plain http is only accepted for localhost.</span>
+  </div>
+</form>
+<div id="status" role="status"></div>
+
+<script>
+(function () {
+  var list = document.getElementById('list');
+  var status = document.getElementById('status');
+  var form = document.getElementById('form');
+
+  function say(text, kind) { status.textContent = text; status.className = kind || ''; }
+
+  function cell(text) { var td = document.createElement('td'); td.textContent = text; return td; }
+
+  function load() {
+    fetch('/api/gateways', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : Promise.reject(); })
+      .then(function (items) {
+        list.textContent = '';
+        if (!items.length) {
+          var tr = document.createElement('tr');
+          var td = document.createElement('td'); td.colSpan = 5; td.className = 'muted'; td.textContent = 'No other gateways yet.';
+          tr.appendChild(td); list.appendChild(tr); return;
+        }
+        items.forEach(function (g) {
+          var tr = document.createElement('tr');
+          tr.appendChild(cell(g.name));
+          var addr = cell(g.url); addr.className = 'addr'; tr.appendChild(addr);
+          tr.appendChild(cell(g.enabled ? 'yes' : 'no'));
+          tr.appendChild(cell(g.hasKey ? 'stored' : 'none'));
+          var td = document.createElement('td');
+          var edit = document.createElement('button'); edit.type = 'button'; edit.textContent = 'Edit';
+          edit.onclick = function () {
+            document.getElementById('name').value = g.name;
+            document.getElementById('url').value = g.url;
+            document.getElementById('on').checked = g.enabled;
+            document.getElementById('key').value = '';
+            say('Editing ' + g.name + '. Leave the key empty to keep the stored one.');
+          };
+          var del = document.createElement('button'); del.type = 'button'; del.textContent = 'Delete';
+          del.style.marginLeft = '6px';
+          del.onclick = function () {
+            fetch('/api/gateways/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: g.name }) })
+              .then(function (r) { if (r.status === 204) { say('Deleted ' + g.name + '.', 'ok'); load(); } else { say('Could not delete it.', 'bad'); } });
+          };
+          td.appendChild(edit); td.appendChild(del); tr.appendChild(td);
+          list.appendChild(tr);
+        });
+      })
+      .catch(function () { list.textContent = ''; say('The list could not be read.', 'bad'); });
+  }
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var body = {
+      name: document.getElementById('name').value.trim(),
+      url: document.getElementById('url').value.trim(),
+      enabled: document.getElementById('on').checked,
+      key: document.getElementById('key').value
+    };
+    fetch('/api/gateways/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      .then(function (r) {
+        if (r.status === 204) {
+          document.getElementById('key').value = '';
+          say('Saved ' + body.name + '. It shows up at the next update (within about 20 seconds).', 'ok');
+          load();
+          return;
+        }
+        return r.text().then(function (t) { say(t || 'Not saved.', 'bad'); });
+      })
+      .catch(function () { say('Not saved: the app did not answer.', 'bad'); });
+  });
+
+  load();
+})();
+</script>
+</body>
+</html>

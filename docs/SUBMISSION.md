@@ -14,7 +14,8 @@ Dashboards are read; faces are glanced at. I run a local AI gateway that hands o
 - **A quiet panel.** WORK, API and QUOTA boxes that step aside when nothing is happening; click for each provider's quota, tokens per second, tokens today.
 - **Motion you choose:** Calm (breathing only), Lively (reactions to real events), Show. The whole window breathes, faster with the token speed.
 - Fits any window size, remembers its place across monitors and scales, right-click menu, tray, start with Windows.
-- **Reads, never writes.** Only GETs; a fixed allow-list of numbers reaches the screen; no network port.
+- **Reads, never writes.** Only GETs, to Magpie and to any extra gateway the user adds. A fixed allow-list of numbers reaches the screen. No network port. An extra gateway's key is kept in the Windows credential store and is never shown again.
+- **Choose what it follows.** The right-click menu has a Subscription submenu: auto (the tightest of the providers in use), or any one provider. The number on screen always says which provider it is and that it is what is left.
 
 ## Timeline
 - **Planning notes: 31 October 2026.** The planning documents in the project's history are dated 31 October, after the submission period opened on 30 October.
