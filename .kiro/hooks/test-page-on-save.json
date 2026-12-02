@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Run the page self-test when web/index.html is saved",
+      "trigger": "PostFileSave",
+      "description": "The page tests itself in headless Chrome (state machine, layout, skins, reactions, parsing).",
+      "matcher": "web[\\\\/]index\\.html$",
+      "action": {
+        "type": "command",
+        "command": "pwsh -NoProfile -File scripts/test-all.ps1 -Only page",
+        "timeout": 120
+      }
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+# built things (the zip folder at the repository root; the page copy in app/specterscope/frontend/dist is kept: the client needs it to build)
+/dist/
+app/specterscope/bin/
+*.exe
+
+# history and scratch: kept on disk, not in the repository
+archive/
+.codegraph/
+node_modules/
+*.log
+*.tmp
+
+# personal tooling of the author's Kiro setup (not part of the project)
+.kiro/settings/
+.kiro/hooks/ctx-*.json
+.kiro/steering/context-mode.md
+.kiro/steering/token-discipline.md
+
+# tool output
+.github/context-mode/

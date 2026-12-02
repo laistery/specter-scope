@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Run the Go tests when a client source file is saved",
+      "trigger": "PostFileSave",
+      "description": "Reader, settings, window placement, Kiro feed and autostart tests.",
+      "matcher": "app[\\\\/]specterscope[\\\\/][^\\\\/]+\\.go$",
+      "action": {
+        "type": "command",
+        "command": "pwsh -NoProfile -File scripts/test-all.ps1 -Only go",
+        "timeout": 180
+      }
+    }
+  ]
+}

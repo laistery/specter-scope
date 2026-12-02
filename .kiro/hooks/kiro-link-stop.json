@@ -1,0 +1,15 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Tell Specter Scope that Kiro finished its turn",
+      "trigger": "Stop",
+      "description": "Ends the \"KIRO WORKING\" label. Event kind and time only.",
+      "action": {
+        "type": "command",
+        "command": "pwsh -NoProfile -File scripts/kiro-event.ps1 -Type stop",
+        "timeout": 15
+      }
+    }
+  ]
+}

@@ -1,0 +1,2539 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Specter Scope - a costume that shows how your AI gateway is doing</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; color: var(--fg); }
+  html.solid, html.solid body { background: var(--bg); }          /* opaque unless ?transparent=1 (the desktop client) */
+  body { font: 12px ui-monospace, Consolas, monospace; }
+  /* the canvas fills the window; the drawing lays itself out for whatever size it gets */
+  #stage { position: fixed; left: 0; top: 0; display: block; width: 100vw; height: 100vh; }
+  #selftest { position: fixed; right: 6px; bottom: 4px; font-size: 11px; color: var(--muted); white-space: pre-wrap; max-width: 60vw; text-align: right; }
+  #sr { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+</style>
+</head>
+<body>
+<canvas id="stage" width="640" height="424" role="img" aria-label="A small costumed character holding a monitoring panel. Its expression follows the API connection state."></canvas>
+<div id="sr" aria-live="polite"></div>
+<div id="selftest"></div>
+<script id="app">
+(function () {
+'use strict';
+
+/*COLORS-BEGIN*/
+var C = {
+  'bg': '#0b0710', 'bezel': '#1a1224', 'glass': '#0f0a18', 'grid': '#2a1d4d',
+  'cookie': '#c47a3b', 'cookieDark': '#8e5322', 'cookieLight': '#e0a064', 'icing': '#fff1d6', 'eyeDark': '#2a1608',
+  'blush': '#ff8f8f', 'hat': '#5b2a86', 'hatBand': '#ff7a1a', 'hatLight': '#7c45b0',
+  'ghostTint': '#cdb8ff', 'glowEye': '#ff5a1f', 'sweat': '#7fd4ff', 'crack': '#4a2610',
+  'shield': '#6fd8ff', 'shieldDim': '#1c3446',
+  'text': '#f1e7d0', 'muted': '#8a7a9a', 'ok': '#8cff5a', 'warn': '#ffb347', 'crit': '#ff2b3d', 'orange': '#ff8a1f',
+  /* pumpkin doll skin */
+  'pk': '#f08a1e', 'pkDark': '#9c4208', 'pkLight': '#ffb85c', 'pkRib': '#d9701a', 'candle': '#ffd54a', 'cut': '#2a1206',
+  'stem': '#6b7f2c', 'stemDark': '#34430f', 'leaf': '#7fae3c', 'cloth': '#4d3274', 'clothDark': '#2a1948', 'thread': '#eadca8',
+  /* black cat skin */
+  'fur': '#2d2740', 'furDark': '#120e1d', 'furLight': '#4a4163', 'furRim': '#9a7be0', 'earIn': '#7a4a78', 'iris': '#d9e04a',
+  'pupil': '#0b0710', 'nose': '#e58aa5', 'whisker': '#d9d2ea', 'collar': '#e0551f', 'bell': '#ffd24a', 'pad': '#e58aa5', 'line': '#d9d2ea',
+  /* mummy skin */
+  'wrap': '#d9c9a0', 'wrapDark': '#7a6840', 'wrapShade': '#b8a577', 'gap': '#150c18', 'eyeM': '#fff3c4'
+};
+/* Colour variants. Each lists only the colours it changes; the first variant of a skin is the base and changes nothing.
+   Every colour in the program lives in this block. */
+var VARIANTS = {
+  gingerbread: [
+    { id: 'classic', name: 'Classic', c: {} },
+    { id: 'chocolate', name: 'Chocolate', c: { cookie: '#7a4a2e', cookieDark: '#3e2112', cookieLight: '#9a6a46', icing: '#fff7e8', eyeDark: '#1c0e07', crack: '#1c0e07' } },
+    { id: 'matcha', name: 'Matcha', c: { cookie: '#7fae5a', cookieDark: '#47692c', cookieLight: '#a9d283', icing: '#fffbe6', eyeDark: '#1f2a10', crack: '#2c3d16', blush: '#ff9db0' } },
+    { id: 'berry', name: 'Strawberry', c: { cookie: '#e0788a', cookieDark: '#9c3a54', cookieLight: '#f6a3b3', icing: '#fff4f6', eyeDark: '#3a1020', crack: '#6b2238', blush: '#ff6f8e' } }
+  ],
+  pumpkin: [
+    { id: 'orange', name: 'Orange', c: {} },
+    { id: 'white', name: 'White', c: { pk: '#f1ecdf', pkDark: '#8c8676', pkLight: '#ffffff', pkRib: '#d8d1be', candle: '#bfeeff', cut: '#1d1a24', stem: '#8a9650', stemDark: '#454d22' } },
+    { id: 'blue', name: 'Blue', c: { pk: '#4a9ab8', pkDark: '#1d4f66', pkLight: '#8fd3ea', pkRib: '#3a84a2', candle: '#c8ff8f', cut: '#0d2230' } },
+    { id: 'cursed', name: 'Cursed', c: { pk: '#7a46b8', pkDark: '#3a1d66', pkLight: '#a981e6', pkRib: '#6636a0', candle: '#7dffb0', cut: '#150a28', stem: '#4d6b2a', cloth: '#26323a', clothDark: '#10181d' } }
+  ],
+  cat: [
+    { id: 'black', name: 'Black', c: {} },
+    { id: 'white', name: 'White', c: { fur: '#f1ecf5', furDark: '#7f7494', furLight: '#ffffff', furRim: '#cbbfe0', earIn: '#f2b4c8', iris: '#6ec6ff', line: '#5a4d73' } },
+    { id: 'tabby', name: 'Tabby', c: { fur: '#e08a3c', furDark: '#7d3f10', furLight: '#f7b46c', furRim: '#ffc58a', earIn: '#f0a0a0', iris: '#6fd16a', collar: '#3b6fd6', line: '#3a1a06' } },
+    { id: 'violet', name: 'Violet', c: { fur: '#7a4fc4', furDark: '#2e1768', furLight: '#a67df0', furRim: '#d2b8ff', earIn: '#d98ad0', iris: '#ff9c2a', collar: '#18c9a0', line: '#f0e6ff' } }
+  ],
+  mummy: [
+    { id: 'linen', name: 'Linen', c: {} },
+    { id: 'gold', name: 'Gold', c: { wrap: '#e6c45c', wrapDark: '#8a6a12', wrapShade: '#c49d2c', eyeM: '#ffffff' } },
+    { id: 'frost', name: 'Frost', c: { wrap: '#cfe6f2', wrapDark: '#5d7f93', wrapShade: '#a6c7d8', eyeM: '#9be9ff' } },
+    { id: 'blood', name: 'Blood', c: { wrap: '#c9564a', wrapDark: '#5e1a14', wrapShade: '#9e3b31', eyeM: '#ffe08a' } }
+  ]
+};
+/*COLORS-END*/
+
+var rgbCache = {};
+var OV = null;                          /* the colours of the chosen variant, laid over C */
+function hexOf(name) { return (OV && OV[name]) || C[name]; }
+function col(name, a) {
+  var hex = hexOf(name);
+  if (a === undefined || a >= 1) return hex;
+  var c = rgbCache[hex];
+  if (!c) {
+    var h = hex.slice(1);
+    c = [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+    rgbCache[hex] = c;
+  }
+  return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + Math.max(0, a) + ')';
+}
+var REDUCED = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+/* ---------- connection state machine (pure) ---------- */
+
+var STATES = ['waiting', 'asleep', 'awake', 'uneasy', 'alarm', 'ghost', 'offline'];
+var RANK = { waiting: 0, asleep: 1, awake: 2, uneasy: 3, alarm: 4, ghost: 5, offline: 6 };
+var CFG = { stallUneasyS: 45, stallGhostS: 90, errUneasyN: 2, minDwellMs: 3000, clearMs: 2000 };
+
+/* what the raw inputs ask for right now. Quota is deliberately not an input here. */
+function wantedState(inp) {
+  if (inp.probe === 'none') return 'waiting';
+  if (inp.probe === 'lost') return 'offline';
+  if (inp.stallS >= CFG.stallGhostS) return 'ghost';
+  if (inp.storm) return 'alarm';
+  if (inp.stallS >= CFG.stallUneasyS || inp.errors30 >= CFG.errUneasyN) return 'uneasy';
+  if (inp.inflight > 0) return 'awake';
+  return 'asleep';
+}
+/* escalate at once; calm down only after a minimum stay and a quiet spell */
+function nextState(mem, inp, nowMs) {
+  var want = wantedState(inp), cur = mem.state;
+  if (want === cur) return { state: cur, since: mem.since, pending: null, pendingSince: 0 };
+  if (want === 'waiting' || RANK[want] > RANK[cur]) return { state: want, since: nowMs, pending: null, pendingSince: 0 };
+  var pending = mem.pending === want ? want : want;
+  var pendingSince = mem.pending === want ? mem.pendingSince : nowMs;
+  if (nowMs - mem.since >= CFG.minDwellMs && nowMs - pendingSince >= CFG.clearMs) {
+    return { state: want, since: nowMs, pending: null, pendingSince: 0 };
+  }
+  return { state: cur, since: mem.since, pending: pending, pendingSince: pendingSince };
+}
+function levelOf(pct) { return pct <= 10 ? 'crit' : (pct <= 20 ? 'warn' : 'ok'); }
+
+/* ---------- link shield (the toughness bar) and phase banners ---------- */
+
+/* what the shield is heading for. Errors and stalls wear it down; quota is not an input. */
+function shieldTarget(inp) {
+  if (inp.probe === 'lost') return 0;
+  if (inp.probe === 'none') return 100;
+  /* Wear starts exactly where the labels stop saying "calm" (the same thresholds the state machine uses),
+     so a single error or an ordinary long request costs nothing, and the bar is empty at the ghost threshold. */
+  var err = (inp.errors30 >= CFG.errUneasyN ? Math.min(60, inp.errors30 * 15) : 0) + (inp.storm ? 25 : 0);
+  var span = Math.max(1, CFG.stallGhostS - CFG.stallUneasyS);
+  var stall = inp.stallS >= CFG.stallUneasyS ? Math.min(1, (inp.stallS - CFG.stallUneasyS) / span) * 100 : 0;
+  return Math.max(0, Math.min(100, 100 - err - stall));
+}
+/* it drops fast and refills slowly; the trail shows what was just lost */
+function stepShield(sh, target, dtS) {
+  var tau = target < sh.v ? 0.35 : 4;
+  sh.v += (target - sh.v) * (1 - Math.exp(-dtS / tau));
+  sh.trail += (sh.v - sh.trail) * (1 - Math.exp(-dtS / (sh.trail > sh.v ? 0.9 : 0.2)));
+  if (sh.v <= 2) sh.broken = true; else if (sh.v >= 35) sh.broken = false;
+  return sh;
+}
+var BANNER = { alarm: ['STORM', 'API UNDER ATTACK', 'crit'], ghost: ['POSSESSED', 'LINE STALLED', 'ghostTint'], offline: ['LINE LOST', 'NO CARRIER', 'muted'] };
+/* only the serious phase changes get a banner, and not more often than every 3 s */
+function bannerFor(prev, next, nowMs, lastAt) {
+  var b = null;
+  if (RANK[next] > RANK[prev] && BANNER[next]) b = { title: BANNER[next][0], sub: BANNER[next][1], color: BANNER[next][2] };
+  else if (BANNER[prev] && RANK[next] < RANK[prev] && next !== 'waiting') b = { title: 'RECOVERED', sub: 'BACK TO NORMAL', color: 'ok' };
+  if (!b) return null;
+  if (lastAt.v !== undefined && nowMs - lastAt.v < 3000) return null;
+  lastAt.v = nowMs;
+  return b;
+}
+var shield = { v: 100, trail: 100, broken: false }, banner = null, bannerLast = {};
+var BANNER_MS = 2000;
+
+/* ---------- expression presets (the costume is one drawing, driven by these numbers) ---------- */
+
+var PRESET = {
+  waiting: { eyeOpen: 0.55, smile: 0.0,  mouthOpen: 0,    brow: 0,    sweat: 0, crack: 0,   glow: 0, hollow: 0, ghost: 0,    offline: 0, hat: 0.3,  zzz: 0, dim: 0.5, shake: 0,    float: 0 },
+  asleep:  { eyeOpen: 0.04, smile: 0.5,  mouthOpen: 0,    brow: 0,    sweat: 0, crack: 0,   glow: 0, hollow: 0, ghost: 0,    offline: 0, hat: 1,    zzz: 1, dim: 0,   shake: 0,    float: 0 },
+  awake:   { eyeOpen: 1,    smile: 0.7,  mouthOpen: 0,    brow: 0,    sweat: 0, crack: 0,   glow: 0, hollow: 0, ghost: 0,    offline: 0, hat: 0,    zzz: 0, dim: 0,   shake: 0,    float: 0 },
+  uneasy:  { eyeOpen: 1.1,  smile: -0.55, mouthOpen: 0.1, brow: -1,   sweat: 1, crack: 0,   glow: 0, hollow: 0, ghost: 0,    offline: 0, hat: 0.5,  zzz: 0, dim: 0,   shake: 0.25, float: 0 },
+  alarm:   { eyeOpen: 1.2,  smile: -0.9, mouthOpen: 0.7,  brow: -1.2, sweat: 0.6, crack: 0.7, glow: 1, hollow: 0, ghost: 0.25, offline: 0, hat: -0.6, zzz: 0, dim: 0,   shake: 0.9,  float: 0 },
+  ghost:   { eyeOpen: 1,    smile: -0.3, mouthOpen: 0.45, brow: -0.5, sweat: 0, crack: 1,   glow: 0.2, hollow: 1, ghost: 1,    offline: 0, hat: -1,   zzz: 0, dim: 0,   shake: 0.15, float: 1 },
+  offline: { eyeOpen: 0.5,  smile: 0.0,  mouthOpen: 0,    brow: 0,    sweat: 0, crack: 0,   glow: 0, hollow: 0, ghost: 0.4,  offline: 1, hat: 0.5,  zzz: 0, dim: 0.3, shake: 0,    float: 0 }
+};
+var KEYS = Object.keys(PRESET.awake);
+
+/* ---------- looping demo script (60 s) ---------- */
+
+function lerpKeys(keys, t) {
+  if (t <= keys[0][0]) return keys[0][1];
+  for (var i = 1; i < keys.length; i++) {
+    if (t <= keys[i][0]) { var a = keys[i - 1], b = keys[i]; return a[1] + (b[1] - a[1]) * ((t - a[0]) / (b[0] - a[0])); }
+  }
+  return keys[keys.length - 1][1];
+}
+var Q_KEYS = [[0, 62], [30, 48], [34, 12], [36, 7], [50, 7], [52, 40], [60, 62]];
+function scriptAt(t, quotaKeys) {
+  var u = t % 60;
+  var qv = lerpKeys(quotaKeys || Q_KEYS, u);
+  /* demo numbers only; the real ones come from the gateway in live mode */
+  var inp = { probe: 'up', inflight: 0, stallS: 0, errors30: 0, storm: false, quota: qv, qLabel: '',
+    quotas: [{ pct: qv, provider: 'kiro' }, { pct: Math.min(100, qv + 22), provider: 'demo' }],
+    tps: u >= 8 ? 24 + Math.round(Math.sin(u) * 6) : 0, tokens: { in: 1250000, out: 310000 } };
+  if (u < 4) { inp.probe = 'none'; return inp; }
+  if (u < 8) return inp;                                              /* connected, idle */
+  if (u < 18) { inp.inflight = 3; return inp; }                       /* working */
+  if (u < 22) { inp.inflight = 2; inp.errors30 = 2; return inp; }    /* repeated errors */
+  if (u < 27) { inp.inflight = 4; inp.errors30 = 4; inp.storm = true; return inp; }
+  if (u < 31) { inp.inflight = 2; return inp; }                       /* calm again */
+  if (u < 38) { inp.inflight = 3; return inp; }                       /* quota goes critical, he keeps working */
+  if (u < 42) { inp.inflight = 3; inp.stallS = 55; return inp; }      /* slow request */
+  if (u < 50) { inp.inflight = 3; inp.stallS = 100; return inp; }     /* stalled: possessed */
+  if (u < 54) { inp.inflight = 2; return inp; }                       /* recovered */
+  if (u < 58) { inp.probe = 'lost'; return inp; }                     /* line lost */
+  return inp;
+}
+var FORCED = {
+  waiting: { probe: 'none', inflight: 0, stallS: 0, errors30: 0, storm: false },
+  asleep:  { probe: 'up', inflight: 0, stallS: 0, errors30: 0, storm: false },
+  awake:   { probe: 'up', inflight: 3, stallS: 0, errors30: 0, storm: false },
+  uneasy:  { probe: 'up', inflight: 2, stallS: 0, errors30: 3, storm: false },
+  alarm:   { probe: 'up', inflight: 4, stallS: 0, errors30: 5, storm: true },
+  ghost:   { probe: 'up', inflight: 3, stallS: 100, errors30: 0, storm: false },
+  offline: { probe: 'lost', inflight: 0, stallS: 0, errors30: 0, storm: false }
+};
+/* the inputs a forced (previewed) state stands for; "stalled" follows whichever thresholds are active (demo or live) */
+function forcedInputs(s) {
+  var f = FORCED[s], o = {}, k;
+  for (k in f) o[k] = f[k];
+  if (s === 'ghost') o.stallS = CFG.stallGhostS + 10;
+  return o;
+}
+var CAPTION = {
+  waiting: 'WAITING FOR PROBE - nothing connected yet',
+  asleep: 'CONNECTED, IDLE - he dozes off',
+  awake: 'WORKING - requests are in flight',
+  uneasy: 'UNEASY - repeated errors, or one request is slow',
+  alarm: 'ALARM - API storm, the costume starts to crack',
+  ghost: 'POSSESSED - stalled for over 90 s',
+  offline: 'LINE LOST - the costume fades'
+};
+
+/* ---------- the costume: one drawing, driven by numbers ---------- */
+
+var CW = 640, CH = 424, dpr = 1;      /* the drawing's own coordinate space; the view maps it onto the window */
+var armsA = 1;                         /* how visible his arms and hands are (1 in the full views, 0 in the small ones) */
+var HEAD = { x: 320, y: 132, rx: 70, ry: 62 };
+var HAND_L = { x: 108, y: 214 }, HAND_R = { x: 532, y: 214 };
+var TWO_PI = Math.PI * 2;
+var rig = {}, target = {}, quiet = REDUCED;
+KEYS.forEach(function (k) { rig[k] = PRESET.waiting[k]; target[k] = PRESET.waiting[k]; });
+rig.pale = 0; target.pale = 0;
+
+function stepRig(dtS) {
+  var k = quiet ? 1 : 1 - Math.exp(-dtS / 0.22);
+  for (var i = 0; i < KEYS.length; i++) { var n = KEYS[i]; rig[n] += (target[n] - rig[n]) * k; }
+  rig.pale += (target.pale - rig.pale) * k;
+}
+function setTarget(state, quotaLevel) {
+  var p = PRESET[state];
+  KEYS.forEach(function (n) { target[n] = p[n]; });
+  target.pale = quotaLevel === 'crit' ? 0.8 : (quotaLevel === 'warn' ? 0.4 : 0);
+}
+function clamp01(v) { return Math.max(0, Math.min(1, v)); }
+function tapAmt(t) {
+  if (quiet) return 0;
+  var w = clamp01((rig.eyeOpen - 0.7) * 3) * clamp01((rig.smile - 0.2) * 3) * (1 - rig.ghost);
+  /* the tapping speeds up with the generation speed; a finished call adds a quick pat */
+  return Math.sin(tapPhase) * 2.4 * w + fx.pulse * 3.5;
+}
+function blinkAmt(t) { var ph = t % 5.3; return ph < 0.15 ? Math.sin(ph / 0.15 * Math.PI) : 0; }
+
+function arm(c, x0, y0, x1, y1) {
+  var mx = (x0 + x1) / 2, my = (y0 + y1) / 2 + 28;
+  c.save();
+  c.lineCap = 'round';
+  c.beginPath(); c.moveTo(x0, y0); c.quadraticCurveTo(mx, my, x1, y1);
+  c.lineWidth = 32; c.strokeStyle = col('cookieDark'); c.stroke();
+  c.lineWidth = 25; c.strokeStyle = col('cookie'); c.stroke();
+  c.lineWidth = 5; c.strokeStyle = col('cookieLight', 0.4); c.stroke();
+  c.restore();
+}
+
+function eye(c, x, y, t) {
+  var open = Math.max(0, rig.eyeOpen) * (1 - ((quiet || rig.zzz > 0.5) ? 0 : blinkAmt(t)));
+  if (open < 0.18) {
+    c.save(); c.beginPath(); c.lineWidth = 2.8; c.lineCap = 'round'; c.strokeStyle = col('eyeDark');
+    c.arc(x, y + 1, 8, 0.15 * Math.PI, 0.85 * Math.PI); c.stroke(); c.restore();
+    return;
+  }
+  var ry = 9 * Math.min(1.25, open);
+  c.beginPath(); c.ellipse(x, y, 9, ry, 0, 0, TWO_PI);
+  c.fillStyle = col('icing'); c.fill();
+  c.lineWidth = 1.6; c.strokeStyle = col('eyeDark', 0.7); c.stroke();
+  if (rig.hollow > 0.02) {
+    c.beginPath(); c.ellipse(x, y + 1, 7.5, 10.5, 0, 0, TWO_PI);
+    c.fillStyle = col('eyeDark', 0.92 * rig.hollow); c.fill();
+    c.lineWidth = 1.5; c.strokeStyle = col('ghostTint', 0.75 * rig.hollow); c.stroke();
+  }
+  var look = quiet ? 0 : Math.sin(t * 1.3) * 2.2 * (1 - rig.hollow);
+  if (rig.hollow < 0.98) {
+    c.beginPath(); c.arc(x + look, y, 3.8 * Math.min(1, open), 0, TWO_PI);
+    c.fillStyle = col('eyeDark', 1 - rig.hollow); c.fill();
+  }
+  if (rig.glow > 0.02) {
+    var g = c.createRadialGradient(x, y, 0, x, y, 17);
+    g.addColorStop(0, col('glowEye', 0.9 * rig.glow));
+    g.addColorStop(1, col('glowEye', 0));
+    c.fillStyle = g; c.beginPath(); c.arc(x, y, 17, 0, TWO_PI); c.fill();
+    c.beginPath(); c.arc(x + look, y, 4.4 * rig.glow, 0, TWO_PI);
+    c.fillStyle = col('glowEye'); c.fill();
+  }
+}
+function brow(c, ex, ey, s) {
+  var b = rig.brow, inner = ey - 14 + b * 6, outer = ey - 14 - b * 3;
+  c.save(); c.lineCap = 'round'; c.lineWidth = 2.6; c.strokeStyle = col('icing', 0.95);
+  c.beginPath(); c.moveTo(ex - s * 9, inner); c.lineTo(ex + s * 10, outer); c.stroke();
+  c.restore();
+}
+function mouth(c, x, y) {
+  var mo = clamp01(rig.mouthOpen);
+  c.save(); c.lineCap = 'round';
+  if (mo > 0.12) {
+    c.beginPath(); c.ellipse(x, y + 3 + mo * 3, 7 + 6 * mo, 3 + 10 * mo, 0, 0, TWO_PI);
+    c.fillStyle = col('eyeDark', 0.92); c.fill();
+    c.lineWidth = 2; c.strokeStyle = col('icing'); c.stroke();
+  } else {
+    c.beginPath(); c.lineWidth = 3; c.strokeStyle = col('icing');
+    c.moveTo(x - 15, y); c.quadraticCurveTo(x, y + rig.smile * 22, x + 15, y); c.stroke();
+  }
+  c.restore();
+}
+function sweatDrop(c, t) {
+  if (rig.sweat < 0.03) return;
+  var d = quiet ? 4 : ((t * 12) % 22), x = HEAD.x + 52, y = HEAD.y - 28 + d;
+  c.beginPath(); c.moveTo(x, y - 9); c.quadraticCurveTo(x + 6, y + 1, x, y + 6); c.quadraticCurveTo(x - 6, y + 1, x, y - 9);
+  c.fillStyle = col('sweat', rig.sweat * (1 - d / 26)); c.fill();
+}
+var CRACKS = [[[-52, -30], [-44, -14], [-54, -4], [-40, 8], [-48, 22], [-34, 34]], [[30, -48], [22, -34], [34, -26], [24, -14], [32, -4]]];
+function drawCracks(c) {
+  if (rig.crack < 0.02) return;
+  c.save(); c.lineWidth = 2.6; c.lineCap = 'round'; c.lineJoin = 'round'; c.strokeStyle = col(SKIN.crack || 'crack');
+  CRACKS.forEach(function (pts) {
+    var n = Math.max(2, Math.ceil(pts.length * rig.crack));
+    c.beginPath();
+    for (var i = 0; i < n && i < pts.length; i++) { var px = HEAD.x + pts[i][0], py = HEAD.y + pts[i][1]; if (i === 0) c.moveTo(px, py); else c.lineTo(px, py); }
+    c.stroke();
+  });
+  c.restore();
+}
+function drawHead(c, t) {
+  var H = HEAD;
+  c.beginPath(); c.ellipse(H.x, H.y, H.rx, H.ry, 0, 0, TWO_PI);
+  c.fillStyle = col('cookie'); c.fill();
+  c.lineWidth = 5; c.strokeStyle = col('cookieDark'); c.stroke();
+  c.beginPath(); c.ellipse(H.x - 18, H.y - 24, 34, 18, -0.3, 0, TWO_PI);
+  c.fillStyle = col('cookieLight', 0.35); c.fill();
+  if (rig.pale > 0.01) {
+    c.beginPath(); c.ellipse(H.x, H.y, H.rx, H.ry, 0, 0, TWO_PI);
+    c.fillStyle = col('ghostTint', 0.22 * rig.pale); c.fill();
+  }
+  c.save(); c.setLineDash([7, 6]); c.lineCap = 'round'; c.lineWidth = 3.4; c.strokeStyle = col('icing', 0.95);
+  c.beginPath(); c.ellipse(H.x, H.y, H.rx - 6, H.ry - 6, 0, 0, TWO_PI); c.stroke(); c.restore();
+  var bl = Math.max(0, rig.smile) * (1 - rig.pale) * (1 - rig.ghost) * 0.5;
+  if (bl > 0.02) {
+    c.fillStyle = col('blush', bl);
+    c.beginPath(); c.ellipse(H.x - 42, H.y + 16, 9, 5, 0, 0, TWO_PI); c.fill();
+    c.beginPath(); c.ellipse(H.x + 42, H.y + 16, 9, 5, 0, 0, TWO_PI); c.fill();
+  }
+  var ey = H.y - 6;
+  eye(c, H.x - 24, ey, t); brow(c, H.x - 24, ey, -1);
+  eye(c, H.x + 24, ey, t); brow(c, H.x + 24, ey, 1);
+  mouth(c, H.x, H.y + 26);
+  sweatDrop(c, t);
+  drawCracks(c);
+}
+function drawHat(c, t) {
+  var h = rig.hat, lift = Math.max(0, -h) * 14 + fx.cheer * 10, droop = Math.max(0, h);
+  var tilt = 0.16 * h + (quiet ? 0 : Math.sin(t * 38) * rig.shake * 0.03);
+  c.save();
+  c.translate(HEAD.x - 4, HEAD.y - HEAD.ry + 8 - lift);
+  c.rotate(tilt);
+  c.scale(0.82, 0.82);
+  c.beginPath(); c.ellipse(0, 0, 56, 11, 0, 0, TWO_PI);
+  c.fillStyle = col('hat'); c.fill(); c.lineWidth = 2; c.strokeStyle = col('hatLight'); c.stroke();
+  c.beginPath();
+  c.moveTo(-40, 0);
+  c.bezierCurveTo(-30, -34, -6, -58, 10 + droop * 40, -74 + droop * 40);
+  c.bezierCurveTo(14 + droop * 40, -50 + droop * 20, 30, -24, 40, 0);
+  c.closePath();
+  c.fillStyle = col('hat'); c.fill();
+  c.lineWidth = 2; c.strokeStyle = col('hatLight', 0.8); c.stroke();
+  c.beginPath(); c.moveTo(-36, -14); c.lineTo(36, -14); c.lineTo(40, -3); c.lineTo(-40, -3); c.closePath();
+  c.fillStyle = col('hatBand'); c.fill();
+  c.restore();
+}
+var crumbs = [];
+function updateCrumbs(dtS) {
+  var on = rig.crack > 0.3 && (rig.ghost > 0.2 || rig.glow > 0.5);
+  if (!quiet && on && crumbs.length < 14 && Math.random() < dtS * 5) {
+    crumbs.push({ x: HEAD.x + (Math.random() - 0.5) * 120, y: HEAD.y + 20 + Math.random() * 30, vy: 20 + Math.random() * 30, life: 1 });
+  }
+  for (var i = 0; i < crumbs.length; i++) { crumbs[i].y += crumbs[i].vy * dtS; crumbs[i].life -= dtS * 0.9; }
+  crumbs = crumbs.filter(function (p) { return p.life > 0; });
+}
+/* ---------- skins ----------
+   A skin supplies the same few drawing parts; the rig numbers (eyes, mouth, glow, cracks...) drive all of them,
+   so the state machine, the panel and the views do not know which skin is on.
+     body(c)                   torso, drawn behind the panel
+     arm(c, x0, y0, x1, y1)    one arm
+     head(c, t)                head with its face
+     topper(c, t)              hat, stem, ... on top of the head
+     hand(c, h, tap)           one hand, drawn in front of the panel
+     crumb, zzz                colour names for the falling bits and the sleeping z's                          */
+var SKINS = {};
+var HALLOWEEN = false;                  /* set at start: 31 October, or ?halloween=1 */
+SKINS.gingerbread = {
+  id: 'gingerbread', name: 'Gingerbread man', crumb: 'cookie', zzz: 'icing',
+  body: function (c) {
+    c.beginPath(); c.moveTo(262, 190); c.lineTo(378, 190); c.lineTo(386, 244); c.lineTo(254, 244); c.closePath();
+    c.fillStyle = col('cookie'); c.fill(); c.lineWidth = 4; c.strokeStyle = col('cookieDark'); c.stroke();
+  },
+  arm: arm, head: drawHead, topper: drawHat,
+  hand: function (c, h, tap) {
+    c.beginPath(); c.arc(h.x, h.y + tap, 16, 0, TWO_PI);
+    c.fillStyle = col('cookie'); c.fill(); c.lineWidth = 3; c.strokeStyle = col('cookieDark'); c.stroke();
+    c.fillStyle = col('icing', 0.9);
+    [[-7, -5], [0, -8], [7, -5]].forEach(function (d) { c.beginPath(); c.arc(h.x + d[0], h.y + tap + d[1], 2.6, 0, TWO_PI); c.fill(); });
+  }
+};
+
+/* a cut-out that the candle inside lights up; the same numbers that glow the gingerbread's eyes turn it red or hollow */
+function lit(c, t, seed) {
+  /* the candle flickers faster when tokens flow fast, flares for a moment when a call finishes, and burns brighter on 31 October */
+  var flick = (quiet ? 1 : 0.9 + 0.1 * Math.sin(candlePhase + seed)) + 0.25 * Math.min(1.5, fx.pulse) + (HALLOWEEN ? 0.12 : 0);
+  var dimF = (1 - 0.75 * rig.offline) * (1 - 0.55 * rig.dim);
+  c.fillStyle = col('candle', clamp01(0.95 * flick * dimF)); c.fill();
+  if (rig.glow > 0.02) { c.fillStyle = col('glowEye', 0.8 * rig.glow); c.fill(); }
+  if (rig.hollow > 0.02) { c.fillStyle = col('cut', 0.92 * rig.hollow); c.fill(); }
+  c.lineJoin = 'round'; c.lineWidth = 3; c.strokeStyle = col('cut'); c.stroke();
+  if (rig.hollow > 0.02) { c.lineWidth = 1.4; c.strokeStyle = col('ghostTint', 0.7 * rig.hollow); c.stroke(); }
+}
+function pumpkinEye(c, x, y, side, t) {
+  var open = Math.max(0, rig.eyeOpen) * (1 - ((quiet || rig.zzz > 0.5) ? 0 : blinkAmt(t)));
+  if (open < 0.18) {                                   /* asleep or blinking: a carved crescent */
+    c.save(); c.beginPath(); c.lineCap = 'round'; c.lineWidth = 4.2; c.strokeStyle = col('cut');
+    c.arc(x, y - 1, 9, 0.12 * Math.PI, 0.88 * Math.PI); c.stroke(); c.restore();
+    return;
+  }
+  var s = 11 * Math.min(1.25, open);
+  if (rig.glow > 0.02) {
+    var g = c.createRadialGradient(x, y, 0, x, y, 24);
+    g.addColorStop(0, col('glowEye', 0.55 * rig.glow)); g.addColorStop(1, col('glowEye', 0));
+    c.fillStyle = g; c.beginPath(); c.arc(x, y, 24, 0, TWO_PI); c.fill();
+  }
+  c.save(); c.translate(x, y); c.rotate(-side * rig.brow * 0.3);
+  c.beginPath(); c.moveTo(-s, s * 0.8); c.lineTo(0, -s); c.lineTo(s, s * 0.8); c.closePath();
+  lit(c, t, x);
+  if (side < 0 && fx.flinch > 0.02) {                   /* one eye flashes red when a call fails */
+    c.beginPath(); c.moveTo(-s, s * 0.8); c.lineTo(0, -s); c.lineTo(s, s * 0.8); c.closePath();
+    c.fillStyle = col('glowEye', Math.min(0.9, 0.85 * fx.flinch)); c.fill();
+  }
+  c.restore();
+}
+function pumpkinMouth(c, x, y, t) {
+  var sm = rig.smile, mo = clamp01(rig.mouthOpen), w = 38 + 6 * mo;
+  var th = 11 + mo * 28;                                /* how thick the cut is */
+  var cornerY = y - sm * 9, centerTop = y + sm * 9, ctrlTop = 2 * centerTop - cornerY;
+  var cornerBot = cornerY + th * 0.35, centerBot = centerTop + th, ctrlBot = 2 * centerBot - cornerBot;
+  c.beginPath(); c.moveTo(x - w, cornerY); c.quadraticCurveTo(x, ctrlTop, x + w, cornerY);
+  c.lineTo(x + w, cornerBot); c.quadraticCurveTo(x, ctrlBot, x - w, cornerBot); c.closePath();
+  lit(c, t, 3);
+  function edgeY(px, corner, ctrl) { var u = (px - (x - w)) / (2 * w); return corner * ((1 - u) * (1 - u) + u * u) + ctrl * 2 * u * (1 - u); }
+  c.fillStyle = col('pk'); c.lineWidth = 1.6; c.strokeStyle = col('cut');
+  [-15, 15].forEach(function (dx) {                     /* two teeth hanging from the top lip, one rising from the bottom */
+    var ty = edgeY(x + dx, cornerY, ctrlTop);
+    c.beginPath(); c.rect(x + dx - 4.5, ty - 1.5, 9, th * 0.5 + 1.5); c.fill(); c.stroke();
+  });
+  var by = edgeY(x, cornerBot, ctrlBot);
+  c.beginPath(); c.rect(x - 4.5, by - th * 0.45, 9, th * 0.45 + 1.5); c.fill(); c.stroke();
+}
+var PUMPKIN_LOBES = [[-40, 35, 55], [40, 35, 55], [-21, 38, 59], [21, 38, 59], [0, 41, 62]];     /* x offset, rx, ry */
+function drawPumpkinHead(c, t) {
+  var H = HEAD;
+  PUMPKIN_LOBES.forEach(function (l, i) {
+    c.beginPath(); c.ellipse(H.x + l[0], H.y, l[1], l[2], 0, 0, TWO_PI);
+    c.fillStyle = col(i < 2 ? 'pkRib' : 'pk'); c.fill(); c.lineWidth = 3; c.strokeStyle = col('pkDark'); c.stroke();
+  });
+  c.beginPath(); c.ellipse(H.x - 18, H.y - 30, 26, 11, -0.3, 0, TWO_PI);
+  c.fillStyle = col('pkLight', 0.38); c.fill();
+  if (rig.pale > 0.01) {                                /* low quota: only his face pales */
+    c.beginPath();
+    PUMPKIN_LOBES.forEach(function (l) { c.moveTo(H.x + l[0] + l[1], H.y); c.ellipse(H.x + l[0], H.y, l[1], l[2], 0, 0, TWO_PI); });
+    c.fillStyle = col('ghostTint', 0.22 * rig.pale); c.fill();
+  }
+  var ey = H.y - 8;
+  pumpkinEye(c, H.x - 26, ey, -1, t);
+  pumpkinEye(c, H.x + 26, ey, 1, t);
+  c.beginPath(); c.moveTo(H.x - 6, H.y + 10); c.lineTo(H.x, H.y - 1); c.lineTo(H.x + 6, H.y + 10); c.closePath();
+  lit(c, t, 7);
+  pumpkinMouth(c, H.x, H.y + 24, t);
+  sweatDrop(c, t);
+  drawCracks(c);
+}
+function drawPumpkinStem(c, t) {
+  var h = rig.hat, lift = Math.max(0, -h) * 12 + fx.cheer * 8, droop = Math.max(0, h);
+  var tilt = 0.12 * h + (quiet ? 0 : Math.sin(t * 38) * rig.shake * 0.03) + Math.sin(t * 14) * 0.08 * Math.min(1.5, fx.cheer);
+  c.save();
+  c.translate(HEAD.x, HEAD.y - HEAD.ry + 4 - lift);
+  c.rotate(tilt);
+  c.lineJoin = 'round'; c.lineCap = 'round';
+  c.beginPath(); c.moveTo(-9, 4); c.quadraticCurveTo(-8, -14, -2 + droop * 12, -27 + droop * 5);
+  c.lineTo(8 + droop * 12, -22 + droop * 5); c.quadraticCurveTo(7, -12, 10, 4); c.closePath();
+  c.fillStyle = col('stem'); c.fill(); c.lineWidth = 2.6; c.strokeStyle = col('stemDark'); c.stroke();
+  c.beginPath(); c.moveTo(8, -2); c.quadraticCurveTo(34, -24, 48, -4 + droop * 12); c.quadraticCurveTo(28, 6, 8, -2);
+  c.fillStyle = col('leaf'); c.fill(); c.lineWidth = 1.8; c.strokeStyle = col('stemDark'); c.stroke();
+  c.beginPath(); c.moveTo(-8, -2); c.bezierCurveTo(-30, -8, -40, 10, -28, 16); c.bezierCurveTo(-20, 20, -16, 10, -22, 8);
+  c.lineWidth = 3; c.strokeStyle = col('leaf'); c.stroke();
+  c.restore();
+}
+function clothArm(c, x0, y0, x1, y1) {
+  var mx = (x0 + x1) / 2, my = (y0 + y1) / 2 + 28;
+  c.save(); c.lineCap = 'round';
+  c.beginPath(); c.moveTo(x0, y0); c.quadraticCurveTo(mx, my, x1, y1);
+  c.lineWidth = 31; c.strokeStyle = col('clothDark'); c.stroke();
+  c.lineWidth = 24; c.strokeStyle = col('cloth'); c.stroke();
+  c.setLineDash([5, 5]); c.lineWidth = 1.7; c.strokeStyle = col('thread', 0.8); c.stroke();     /* the seam */
+  c.restore();
+}
+SKINS.pumpkin = {
+  id: 'pumpkin', name: 'Pumpkin doll', crumb: 'pkLight', zzz: 'candle',
+  body: function (c) {
+    c.beginPath(); c.moveTo(262, 190); c.lineTo(378, 190); c.lineTo(386, 244); c.lineTo(254, 244); c.closePath();
+    c.fillStyle = col('cloth'); c.fill(); c.lineWidth = 4; c.strokeStyle = col('clothDark'); c.stroke();
+    c.save(); c.setLineDash([5, 4]); c.lineWidth = 1.6; c.strokeStyle = col('thread', 0.8);
+    c.beginPath(); c.moveTo(300, 196); c.lineTo(300, 244); c.stroke();
+    c.fillStyle = col('pk', 0.9); c.fillRect(338, 206, 22, 20); c.strokeRect(338.5, 206.5, 21, 19);       /* a patch */
+    c.restore();
+  },
+  arm: clothArm, head: drawPumpkinHead, topper: drawPumpkinStem,
+  hand: function (c, h, tap) {
+    c.beginPath(); c.arc(h.x, h.y + tap, 16, 0, TWO_PI);
+    c.fillStyle = col('cloth'); c.fill(); c.lineWidth = 3; c.strokeStyle = col('clothDark'); c.stroke();
+    c.lineWidth = 1.8; c.lineCap = 'round'; c.strokeStyle = col('thread', 0.9);
+    [-6, 0, 6].forEach(function (dx) { c.beginPath(); c.moveTo(h.x + dx, h.y + tap - 9); c.lineTo(h.x + dx, h.y + tap - 3); c.stroke(); });
+  }
+};
+/* ---------- black cat ---------- */
+
+function catEar(c, s, t) {
+  /* a finished call twitches the right ear, an error flattens both, a cheer pricks them up */
+  var H = HEAD, droop = Math.max(0, rig.hat) + 0.7 * Math.min(1.5, fx.flinch), perk = Math.max(0, -rig.hat) + 0.8 * Math.min(1.5, fx.cheer);
+  var twitch = quiet ? 0 : Math.sin(t * 38) * rig.shake * 0.04 + (s > 0 ? Math.sin(t * 0.9) * 0.015 + Math.sin(t * 46) * 0.1 * Math.min(1.5, fx.pulse) : 0);
+  c.save();
+  c.translate(H.x + s * 42, H.y - 40);
+  c.rotate(s * (droop * 0.6 - perk * 0.1) + twitch);
+  c.lineJoin = 'round';
+  c.beginPath(); c.moveTo(-25, 16); c.quadraticCurveTo(-27, -24, s * 10 - 2, -54 - perk * 8); c.quadraticCurveTo(27, -22, 25, 16); c.closePath();
+  c.fillStyle = col('fur'); c.fill(); c.lineWidth = 3.4; c.strokeStyle = col('furRim'); c.stroke();
+  c.beginPath(); c.moveTo(-13, 9); c.quadraticCurveTo(-14, -18, s * 6, -39 - perk * 6); c.quadraticCurveTo(15, -16, 13, 9); c.closePath();
+  c.fillStyle = col('earIn'); c.fill();
+  c.restore();
+}
+function catEye(c, x, y, t) {
+  var open = Math.max(0, rig.eyeOpen) * (1 - ((quiet || rig.zzz > 0.5) ? 0 : blinkAmt(t)));
+  if (open < 0.18) {
+    c.save(); c.beginPath(); c.lineWidth = 3.4; c.lineCap = 'round'; c.strokeStyle = col('line');
+    c.arc(x, y - 2, 10, 0.12 * Math.PI, 0.88 * Math.PI); c.stroke(); c.restore();
+    return;
+  }
+  var ry = 11 * Math.min(1.2, open);
+  c.beginPath(); c.ellipse(x, y, 13, ry, 0, 0, TWO_PI);
+  c.fillStyle = col('iris'); c.fill(); c.lineWidth = 2; c.strokeStyle = col('pupil'); c.stroke();
+  var look = quiet ? 0 : Math.sin(t * 1.3) * 2 * (1 - rig.hollow);
+  c.beginPath(); c.ellipse(x + look, y, 2.7 * (1 - 0.55 * Math.min(1, fx.flinch)), ry * 0.92, 0, 0, TWO_PI);     /* the slit narrows when a call fails */
+  c.fillStyle = col('pupil', 1 - rig.hollow); c.fill();
+  c.beginPath(); c.arc(x + look - 3.5, y - ry * 0.45, 2.1, 0, TWO_PI);
+  c.fillStyle = col('whisker', 0.9 * (1 - rig.hollow)); c.fill();
+  if (rig.glow > 0.02) {
+    c.beginPath(); c.ellipse(x, y, 13, ry, 0, 0, TWO_PI);
+    c.fillStyle = col('glowEye', 0.65 * rig.glow); c.fill();
+    var g = c.createRadialGradient(x, y, 0, x, y, 22);
+    g.addColorStop(0, col('glowEye', 0.45 * rig.glow)); g.addColorStop(1, col('glowEye', 0));
+    c.fillStyle = g; c.beginPath(); c.arc(x, y, 22, 0, TWO_PI); c.fill();
+  }
+  if (rig.hollow > 0.02) {
+    c.beginPath(); c.ellipse(x, y, 13, ry, 0, 0, TWO_PI);
+    c.fillStyle = col('pupil', 0.92 * rig.hollow); c.fill();
+    c.lineWidth = 1.6; c.strokeStyle = col('ghostTint', 0.75 * rig.hollow); c.stroke();
+  }
+}
+function catBrow(c, ex, ey, s) {
+  var b = rig.brow, inner = ey - 17 + b * 6, outer = ey - 17 - b * 3;
+  c.save(); c.lineCap = 'round'; c.lineWidth = 2.6; c.strokeStyle = col('whisker', 0.85);
+  c.beginPath(); c.moveTo(ex - s * 9, inner); c.lineTo(ex + s * 10, outer); c.stroke();
+  c.restore();
+}
+function catMouth(c, x, y) {
+  var mo = clamp01(rig.mouthOpen), sm = rig.smile + 0.35 * Math.min(1.5, fx.cheer);
+  c.save(); c.lineCap = 'round'; c.lineJoin = 'round';
+  if (mo > 0.12) {
+    c.beginPath(); c.ellipse(x, y + 8 + mo * 3, 7 + 6 * mo, 3 + 11 * mo, 0, 0, TWO_PI);
+    c.fillStyle = col('pupil', 0.95); c.fill(); c.lineWidth = 2; c.strokeStyle = col('line'); c.stroke();
+    c.fillStyle = col('whisker');
+    [-1, 1].forEach(function (s) { c.beginPath(); c.moveTo(x + s * 5, y + 5); c.lineTo(x + s * 9, y + 5); c.lineTo(x + s * 7, y + 12 + mo * 3); c.closePath(); c.fill(); });
+  } else {
+    c.beginPath(); c.lineWidth = 2.6; c.strokeStyle = col('line');
+    c.moveTo(x, y); c.lineTo(x, y + 4);
+    [-1, 1].forEach(function (s) { c.moveTo(x, y + 4); c.quadraticCurveTo(x + s * 8, y + 4 + sm * 10, x + s * 16, y + 1 - sm * 4); });
+    c.stroke();
+  }
+  c.restore();
+}
+function drawCatHead(c, t) {
+  var H = HEAD;
+  catEar(c, -1, t); catEar(c, 1, t);
+  c.beginPath(); c.ellipse(H.x, H.y + 3, 72, 58, 0, 0, TWO_PI);
+  c.fillStyle = col('fur'); c.fill(); c.lineWidth = 3.6; c.strokeStyle = col('furRim'); c.stroke();
+  c.beginPath(); c.ellipse(H.x - 22, H.y - 28, 30, 13, -0.3, 0, TWO_PI);
+  c.fillStyle = col('furLight', 0.32); c.fill();
+  c.save(); c.lineCap = 'round'; c.lineWidth = 3; c.strokeStyle = col('furDark', 0.85);       /* forehead stripes */
+  [-10, 0, 10].forEach(function (dx) { c.beginPath(); c.moveTo(H.x + dx, H.y - 52); c.lineTo(H.x + dx * 0.8, H.y - 40); c.stroke(); });
+  c.restore();
+  c.beginPath(); c.ellipse(H.x, H.y + 24, 32, 19, 0, 0, TWO_PI);
+  c.fillStyle = col('furLight', 0.3); c.fill();
+  if (rig.pale > 0.01) {
+    c.beginPath(); c.ellipse(H.x, H.y + 3, 72, 58, 0, 0, TWO_PI);
+    c.fillStyle = col('ghostTint', 0.22 * rig.pale); c.fill();
+  }
+  var ey = H.y - 4;
+  catEye(c, H.x - 28, ey, t); catBrow(c, H.x - 28, ey, -1);
+  catEye(c, H.x + 28, ey, t); catBrow(c, H.x + 28, ey, 1);
+  c.beginPath(); c.moveTo(H.x - 6, H.y + 9); c.lineTo(H.x + 6, H.y + 9); c.lineTo(H.x, H.y + 15); c.closePath();
+  c.fillStyle = col('nose'); c.fill();
+  catMouth(c, H.x, H.y + 16);
+  c.save(); c.lineCap = 'round'; c.lineWidth = 1.7; c.strokeStyle = col('whisker', 0.8);                 /* whiskers lift when he smiles */
+  [-1, 1].forEach(function (s) {
+    for (var i = 0; i < 3; i++) {
+      var sy = H.y + 20 + i * 5, ex = H.x + s * (82 + i * 3), eyy = sy + (i - 1) * 9 + (0.4 - rig.smile - 0.35 * Math.min(1.5, fx.cheer)) * 7;
+      c.beginPath(); c.moveTo(H.x + s * 34, sy); c.quadraticCurveTo(H.x + s * 58, sy + (i - 1) * 3 - 3, ex, eyy); c.stroke();
+    }
+  });
+  c.restore();
+  sweatDrop(c, t);
+  drawCracks(c);
+}
+function furArm(c, x0, y0, x1, y1) {
+  var mx = (x0 + x1) / 2, my = (y0 + y1) / 2 + 28;
+  c.save(); c.lineCap = 'round';
+  c.beginPath(); c.moveTo(x0, y0); c.quadraticCurveTo(mx, my, x1, y1);
+  c.lineWidth = 31; c.strokeStyle = col('furRim'); c.stroke();
+  c.lineWidth = 25; c.strokeStyle = col('fur'); c.stroke();
+  c.lineCap = 'butt'; c.setLineDash([4, 11]); c.lineWidth = 25; c.strokeStyle = col('furDark', 0.5); c.stroke();     /* stripes */
+  c.restore();
+}
+SKINS.cat = {
+  id: 'cat', name: 'Black cat', crumb: 'furLight', zzz: 'whisker', crack: 'line', visible: 'furRim',
+  body: function (c) {
+    c.beginPath(); c.moveTo(262, 190); c.lineTo(378, 190); c.lineTo(386, 244); c.lineTo(254, 244); c.closePath();
+    c.fillStyle = col('fur'); c.fill(); c.lineWidth = 4; c.strokeStyle = col('furRim'); c.stroke();
+    c.beginPath(); c.ellipse(320, 226, 26, 17, 0, 0, TWO_PI); c.fillStyle = col('furLight', 0.25); c.fill();
+    c.fillStyle = col('collar'); c.fillRect(290, 191, 60, 9);                                                   /* collar and bell */
+    c.beginPath(); c.arc(320, 207, 6, 0, TWO_PI); c.fillStyle = col('bell'); c.fill(); c.lineWidth = 1.6; c.strokeStyle = col('furDark'); c.stroke();
+  },
+  arm: furArm, head: drawCatHead, topper: function () {},
+  hand: function (c, h, tap) {
+    c.beginPath(); c.arc(h.x, h.y + tap, 16, 0, TWO_PI);
+    c.fillStyle = col('fur'); c.fill(); c.lineWidth = 3; c.strokeStyle = col('furRim'); c.stroke();
+    c.fillStyle = col('pad');
+    c.beginPath(); c.ellipse(h.x, h.y + tap + 4, 6.5, 5, 0, 0, TWO_PI); c.fill();
+    [[-7, -4], [0, -8], [7, -4]].forEach(function (d) { c.beginPath(); c.arc(h.x + d[0], h.y + tap + d[1], 2.5, 0, TWO_PI); c.fill(); });
+  }
+};
+
+/* ---------- mummy ---------- */
+
+function mummyEye(c, x, y, t) {
+  var open = Math.max(0, rig.eyeOpen) * (1 - ((quiet || rig.zzz > 0.5) ? 0 : blinkAmt(t)));
+  if (open < 0.18) {
+    c.save(); c.lineCap = 'round'; c.lineWidth = 2.6; c.strokeStyle = col('eyeM', 0.7);
+    c.beginPath(); c.moveTo(x - 8, y + 1); c.quadraticCurveTo(x, y + 4, x + 8, y + 1); c.stroke(); c.restore();
+    return;
+  }
+  var ry = 7.5 * Math.min(1.25, open);
+  if (rig.glow > 0.02) {
+    var g = c.createRadialGradient(x, y, 0, x, y, 20);
+    g.addColorStop(0, col('glowEye', 0.6 * rig.glow)); g.addColorStop(1, col('glowEye', 0));
+    c.fillStyle = g; c.beginPath(); c.arc(x, y, 20, 0, TWO_PI); c.fill();
+  }
+  c.beginPath(); c.ellipse(x, y, 8.5, ry, 0, 0, TWO_PI);
+  c.fillStyle = col('eyeM'); c.fill();
+  if (rig.glow > 0.02) { c.fillStyle = col('glowEye', 0.75 * rig.glow); c.fill(); }
+  var look = quiet ? 0 : Math.sin(t * 1.3) * 2 * (1 - rig.hollow);
+  c.beginPath(); c.arc(x + look, y, 3 * Math.min(1, open), 0, TWO_PI); c.fillStyle = col('gap', 1 - rig.hollow); c.fill();
+  if (rig.hollow > 0.02) {
+    c.beginPath(); c.ellipse(x, y, 8.5, ry, 0, 0, TWO_PI);
+    c.fillStyle = col('gap', 0.95 * rig.hollow); c.fill();
+    c.lineWidth = 1.5; c.strokeStyle = col('ghostTint', 0.75 * rig.hollow); c.stroke();
+  }
+}
+function mummyLid(c, ex, ey, s, gapTop) {
+  var b = rig.brow, inner = ey - 8 + b * 6, outer = ey - 8 - b * 3;
+  var lo = gapTop, hi = ey + 3;
+  inner = Math.max(lo, Math.min(hi, inner)); outer = Math.max(lo, Math.min(hi, outer));
+  var yRight = s < 0 ? inner : outer, yLeft = s < 0 ? outer : inner;
+  c.beginPath(); c.moveTo(ex - 14, gapTop - 1); c.lineTo(ex + 14, gapTop - 1); c.lineTo(ex + 14, yRight); c.lineTo(ex - 14, yLeft); c.closePath();
+  c.fillStyle = col('wrap'); c.fill(); c.lineWidth = 1.4; c.strokeStyle = col('wrapDark', 0.7); c.stroke();
+}
+function ribbon(c, x0, y0, cx, cy, x1, y1, w) {
+  c.save(); c.lineCap = 'round';
+  c.beginPath(); c.moveTo(x0, y0); c.quadraticCurveTo(cx, cy, x1, y1);
+  c.lineWidth = w + 3; c.strokeStyle = col('wrapDark'); c.stroke();
+  c.lineWidth = w; c.strokeStyle = col('wrap'); c.stroke();
+  c.restore();
+}
+function drawMummyHead(c, t) {
+  var H = HEAD, rx = 66, ry = 60;
+  c.beginPath(); c.ellipse(H.x, H.y, rx, ry, 0, 0, TWO_PI);
+  c.fillStyle = col('wrap'); c.fill();
+  c.save(); c.clip();
+  for (var i = -5; i <= 5; i++) {                                    /* the wrapping: slanting strips */
+    var y0 = H.y + i * 15 - 14, y1 = y0 + 22 - (i % 2 ? 4 : 0);
+    c.beginPath(); c.moveTo(H.x - 90, y0); c.lineTo(H.x + 90, y1); c.lineTo(H.x + 90, y1 + 11); c.lineTo(H.x - 90, y0 + 11); c.closePath();
+    c.fillStyle = col('wrapShade', i % 2 ? 0.5 : 0.26); c.fill();
+    c.lineWidth = 1.3; c.strokeStyle = col('wrapDark', 0.5);
+    c.beginPath(); c.moveTo(H.x - 90, y0); c.lineTo(H.x + 90, y1); c.stroke();
+  }
+  c.beginPath(); c.ellipse(H.x - 20, H.y - 34, 26, 10, -0.3, 0, TWO_PI); c.fillStyle = col('text', 0.16); c.fill();
+  var gy = H.y - 8;                                                  /* the gap where the eyes show */
+  c.beginPath(); c.moveTo(H.x - 56, gy - 12); c.lineTo(H.x + 56, gy - 10); c.lineTo(H.x + 56, gy + 12); c.lineTo(H.x - 56, gy + 10); c.closePath();
+  c.fillStyle = col('gap'); c.fill();
+  c.restore();
+  c.beginPath(); c.ellipse(H.x, H.y, rx, ry, 0, 0, TWO_PI); c.lineWidth = 4; c.strokeStyle = col('wrapDark'); c.stroke();
+  if (rig.pale > 0.01) {
+    c.beginPath(); c.ellipse(H.x, H.y, rx, ry, 0, 0, TWO_PI); c.fillStyle = col('ghostTint', 0.22 * rig.pale); c.fill();
+  }
+  mummyEye(c, H.x - 25, gy, t); mummyEye(c, H.x + 25, gy, t);
+  mummyLid(c, H.x - 25, gy, -1, gy - 11); mummyLid(c, H.x + 25, gy, 1, gy - 11);
+  var mo = clamp01(rig.mouthOpen), my = H.y + 30;
+  if (mo > 0.12) {
+    c.beginPath(); c.ellipse(H.x, my + 2 + mo * 3, 7 + 6 * mo, 3 + 10 * mo, 0, 0, TWO_PI);
+    c.fillStyle = col('gap', 0.95); c.fill(); c.lineWidth = 2; c.strokeStyle = col('wrapDark'); c.stroke();
+  } else {
+    c.save(); c.lineCap = 'round'; c.lineWidth = 3.2; c.strokeStyle = col('wrapDark');
+    c.beginPath(); c.moveTo(H.x - 15, my); c.quadraticCurveTo(H.x, my + rig.smile * 22, H.x + 15, my); c.stroke(); c.restore();
+  }
+  sweatDrop(c, t);
+  var looseness = Math.max(rig.crack, 0.6 * Math.min(1.5, fx.flinch));     /* an error loosens the wrapping a little */
+  if (looseness > 0.02) {                                            /* the wrapping comes loose; when possessed it floats */
+    var sw = quiet ? 0 : 1;
+    [[-58, 14, -14], [60, 2, 16], [-40, 46, -6]].forEach(function (s, k) {
+      var len = 26 + 34 * looseness, sway = Math.sin(t * 2 + k * 1.7) * 7 * sw, fl = rig.ghost * 1.5;
+      var sx = H.x + s[0], sy = H.y + s[1], ex = sx + s[2] + sway, ey = sy + len * (1 - fl);
+      ribbon(c, sx, sy, sx + s[2] * 0.2, sy + len * 0.5 * (1 - fl), ex, ey, 6);
+    });
+  }
+}
+function drawMummyTail(c, t) {
+  /* the loose end flutters when a call finishes and stands up when he cheers */
+  var H = HEAD, hang = clamp01(rig.hat) * (1 - 0.8 * clamp01(fx.cheer)), perk = clamp01(-rig.hat) + clamp01(fx.cheer) * 0.9;
+  var sw = quiet ? 0 : Math.sin(t * 2.2) * 5 + Math.sin(t * 30) * 4 * Math.min(1.5, fx.pulse);
+  var sx = H.x + 28, sy = H.y - 54;
+  ribbon(c, sx, sy, sx + 26, sy - 30 + 10 * hang - 6 * perk, sx + 32 + 8 * hang + sw, sy - 16 + 66 * hang - 30 * perk + sw * 0.5, 7);
+}
+function wrapArm(c, x0, y0, x1, y1) {
+  var mx = (x0 + x1) / 2, my = (y0 + y1) / 2 + 28;
+  c.save(); c.lineCap = 'round';
+  c.beginPath(); c.moveTo(x0, y0); c.quadraticCurveTo(mx, my, x1, y1);
+  c.lineWidth = 31; c.strokeStyle = col('wrapDark'); c.stroke();
+  c.lineWidth = 25; c.strokeStyle = col('wrap'); c.stroke();
+  c.lineCap = 'butt'; c.setLineDash([3, 8]); c.lineWidth = 25; c.strokeStyle = col('wrapShade', 0.6); c.stroke();      /* rings of bandage */
+  c.restore();
+}
+SKINS.mummy = {
+  id: 'mummy', name: 'Mummy', crumb: 'wrapShade', zzz: 'eyeM', crack: 'wrapDark', visible: 'wrap',
+  body: function (c) {
+    c.beginPath(); c.moveTo(262, 190); c.lineTo(378, 190); c.lineTo(386, 244); c.lineTo(254, 244); c.closePath();
+    c.fillStyle = col('wrap'); c.fill(); c.lineWidth = 4; c.strokeStyle = col('wrapDark'); c.stroke();
+    c.save(); c.clip(); c.lineWidth = 1.4; c.strokeStyle = col('wrapDark', 0.6);
+    for (var y = 196; y < 246; y += 10) { c.beginPath(); c.moveTo(250, y + 6); c.lineTo(390, y - 4); c.stroke(); }
+    c.restore();
+  },
+  arm: wrapArm, head: drawMummyHead, topper: drawMummyTail,
+  hand: function (c, h, tap) {
+    c.beginPath(); c.arc(h.x, h.y + tap, 16, 0, TWO_PI);
+    c.fillStyle = col('wrap'); c.fill(); c.lineWidth = 3; c.strokeStyle = col('wrapDark'); c.stroke();
+    c.lineWidth = 1.6; c.lineCap = 'round'; c.strokeStyle = col('wrapDark', 0.75);
+    c.beginPath(); c.arc(h.x, h.y + tap, 10, 0.2 * Math.PI, 0.9 * Math.PI); c.stroke();
+    c.beginPath(); c.arc(h.x, h.y + tap, 10, 1.2 * Math.PI, 1.9 * Math.PI); c.stroke();
+  }
+};
+SKINS.gingerbread.visible = 'cookie';
+SKINS.pumpkin.visible = 'pk';
+
+var SKIN_ORDER = ['pumpkin', 'cat', 'mummy', 'gingerbread'], DEFAULT_SKIN = 'pumpkin';
+var SKIN = SKINS[DEFAULT_SKIN];
+var LOOK = { variants: {} };                                      /* the colour variant chosen for each skin */
+/* pure: a skin id from the address (?skin=) or from what was stored last time; anything unknown falls back to the default */
+function isSkin(id) { return typeof id === 'string' && SKIN_ORDER.indexOf(id) >= 0 && Object.prototype.hasOwnProperty.call(SKINS, id); }
+function pickSkin(fromQuery, fromStore) {
+  if (isSkin(fromQuery)) return fromQuery;
+  if (isSkin(fromStore)) return fromStore;
+  return DEFAULT_SKIN;
+}
+function nextSkin(id) { var i = SKIN_ORDER.indexOf(id); return SKIN_ORDER[(i + 1) % SKIN_ORDER.length]; }
+function isVariant(skinId, vid) {
+  if (!isSkin(skinId) || typeof vid !== 'string') return false;
+  var list = VARIANTS[skinId];
+  for (var i = 0; i < list.length; i++) if (list[i].id === vid) return true;
+  return false;
+}
+/* the variant to use: the address first, then what was stored, then the skin's own base colours */
+function pickVariant(skinId, fromQuery, fromStore) {
+  if (isVariant(skinId, fromQuery)) return fromQuery;
+  if (isVariant(skinId, fromStore)) return fromStore;
+  return VARIANTS[skinId][0].id;
+}
+function nextVariant(skinId, vid) {
+  var list = VARIANTS[skinId], i = 0;
+  for (var k = 0; k < list.length; k++) if (list[k].id === vid) i = k;
+  return list[(i + 1) % list.length].id;
+}
+/* what was stored last time; anything that is not a known skin or variant is dropped */
+function parseLook(text) {
+  var out = { skin: null, variants: {}, motion: null, quiet: false, view: null };
+  try {
+    var o = JSON.parse(text);
+    if (o && typeof o === 'object') {
+      if (isSkin(o.skin)) out.skin = o.skin;
+      if (isView(o.view)) out.view = o.view;
+      if (isMotion(o.motion)) out.motion = o.motion;
+      out.quiet = o.quiet === true;
+      if (o.variants && typeof o.variants === 'object') SKIN_ORDER.forEach(function (s) { if (isVariant(s, o.variants[s])) out.variants[s] = o.variants[s]; });
+    }
+  } catch (e) { /* unreadable: start from the defaults */ }
+  return out;
+}
+function lookToString() { return JSON.stringify({ skin: SKIN.id, variants: LOOK.variants, motion: motion, quiet: quiet, view: viewMode }); }
+function variantEntry(skinId, vid) { var list = VARIANTS[skinId]; for (var i = 0; i < list.length; i++) if (list[i].id === vid) return list[i]; return list[0]; }
+/* switch to a skin and one of its colour variants */
+function setLook(skinId, variantId) {
+  if (!isSkin(skinId)) skinId = DEFAULT_SKIN;
+  var vid = pickVariant(skinId, variantId, LOOK.variants[skinId]);
+  SKIN = SKINS[skinId]; LOOK.variants[skinId] = vid; OV = variantEntry(skinId, vid).c;
+  return vid;
+}
+function lookName() { return SKIN.name + ' - ' + variantEntry(SKIN.id, LOOK.variants[SKIN.id]).name; }
+/* saved twice: local storage for a browser, and the app's own settings file when running as the desktop client */
+function saveLook() {
+  var body = lookToString();
+  try { window.localStorage.setItem('specterscope.look', body); } catch (e) { /* not remembered, still switched */ }
+  if (IS_CLIENT && window.fetch) fetch('/api/look', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body }).catch(function () { /* the next change tries again */ });
+}
+
+function drawBack(c, t) {
+  var shakeX = quiet ? 0 : Math.sin(t * 38) * rig.shake * 1.4;
+  var fl = rig.float * (-14 + (quiet ? 0 : Math.sin(t * 1.8) * 5));
+  var tap = tapAmt(t);
+  c.save();
+  c.translate(shakeX, fl);
+  SKIN.body(c);
+  if (armsA > 0.02) {                       /* in the small views he holds nothing, so the arms fade away */
+    c.save(); c.globalAlpha = armsA;
+    SKIN.arm(c, 272, 204, HAND_L.x, HAND_L.y + tap);
+    SKIN.arm(c, 368, 204, HAND_R.x, HAND_R.y + tap);
+    c.restore();
+  }
+  SKIN.head(c, t);
+  SKIN.topper(c, t);
+  c.restore();
+  c.fillStyle = col(SKIN.crumb);
+  crumbs.forEach(function (p) { c.globalAlpha = p.life * 0.8; c.fillRect(p.x, p.y, 4, 4); });
+  treats.forEach(function (p) { c.globalAlpha = Math.min(1, p.life * 1.4); c.fillStyle = col(p.c); c.fillRect(p.x, p.y, 5, 5); });
+  c.fillStyle = col('ghostTint');
+  wisps.forEach(function (w) { c.globalAlpha = clamp01(w.life) * 0.35 * rig.ghost; c.beginPath(); c.ellipse(w.x, w.y, w.r, w.r * 1.5, 0, 0, TWO_PI); c.fill(); });
+  c.globalAlpha = 1;
+  if (rig.zzz > 0.03) {
+    c.font = 'bold 14px ' + FONT; c.textAlign = 'left';
+    for (var i = 0; i < 3; i++) {
+      var ph = ((t * 0.4) + i / 3) % 1;
+      c.fillStyle = col(SKIN.zzz, Math.sin(Math.PI * ph) * rig.zzz * 0.9);
+      c.fillText('z', HEAD.x + 70 + ph * 24, HEAD.y - 30 - ph * 50);
+    }
+  }
+}
+function drawFront(c, t) {
+  if (armsA <= 0.02) return;
+  var tap = tapAmt(t);
+  c.save(); c.globalAlpha = armsA;
+  [HAND_L, HAND_R].forEach(function (h) { SKIN.hand(c, h, tap); });
+  c.restore();
+}
+function tintLayer(lc, name, a) {
+  if (a <= 0.01) return;
+  /* the layers are as big as the window now: tint every pixel that has been drawn, whatever the view transform is */
+  lc.save(); lc.setTransform(1, 0, 0, 1, 0, 0); lc.globalCompositeOperation = 'source-atop'; lc.fillStyle = col(name, a); lc.fillRect(0, 0, lc.canvas.width, lc.canvas.height); lc.restore();
+}
+var FONT = 'ui-monospace, Consolas, monospace';
+
+/* ---------- the panel he holds ---------- */
+
+var PANEL = { x: 110, y: 214, w: 420, h: 166 };
+var STRIP = { x: 122, y: 304, w: 396, h: 68, n: 198 };
+var samples = [], faults = [], sampleAcc = 0;
+for (var si = 0; si < STRIP.n; si++) { samples.push(0.05); faults.push(false); }
+
+function pushSample(inp, state) {
+  if (live.on && !usingDemo()) { var se = simErrorsActive(); samples.push(se ? 0.8 : (inp.inflight > 0 ? 0.07 : 0.04)); faults.push(se && Math.random() < 0.4); if (samples.length > STRIP.n) { samples.shift(); faults.shift(); } return; }
+  var dead = state === 'offline' || state === 'waiting', v;
+  if (dead) v = 0.04;
+  else if (inp.stallS >= CFG.stallUneasyS) v = 0.85;
+  else if (inp.inflight > 0) v = Math.random() < 0.55 ? 0.25 + Math.random() * 0.55 : 0.06;
+  else v = 0.05;
+  var f = !dead && ((inp.storm && Math.random() < 0.18) || (inp.errors30 >= 2 && Math.random() < 0.05));
+  samples.push(v); faults.push(f);
+  if (samples.length > STRIP.n) { samples.shift(); faults.shift(); }
+}
+
+/* shortens s with "..." until it fits maxW; the font must already be set on c */
+function fitText(c, s, maxW) {
+  if (c.measureText(s).width <= maxW) return s;
+  while (s.length > 1 && c.measureText(s + '...').width > maxW) s = s.slice(0, -1);
+  return s + '...';
+}
+function txt(c, s, x, y, size, color, align, bold, maxW) {
+  c.font = (bold ? 'bold ' : '') + size + 'px ' + FONT;
+  if (maxW) s = fitText(c, s, maxW);
+  c.textAlign = align || 'left';
+  c.fillStyle = color;
+  c.fillText(s, x, y);
+}
+function readoutBox(c, x, label, word, wcol, sub, border, w, size) {
+  var y = PANEL.y + 26, h = 52;
+  w = w || 124; size = size || 20;
+  c.save();
+  c.fillStyle = col('bg', 0.7); c.fillRect(x, y, w, h);
+  c.lineWidth = 1; c.strokeStyle = border; c.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+  c.restore();
+  txt(c, label, x + 8, y + 13, 8, col('muted'));
+  txt(c, word, x + 8, y + 41, size, wcol, 'left', true);
+  if (sub) txt(c, sub, x + w - 7, y + 13, 8, col('muted'), 'right');
+}
+/* When nothing is happening (no calls running, no trouble) the WORK and API boxes have nothing to say, so they step aside
+   and the third box takes the whole width. calm = 0 is the normal three-box layout, 1 is the quiet one. */
+function panelCalm(d) { return d.work === 'IDLE' && d.api === 'CALM'; }
+function metricBox(calm) {
+  var k = clamp01(calm);
+  return { x: 394 + (122 - 394) * k, w: 124 + (396 - 124) * k, size: 20 + 6 * k };
+}
+/* 1234 -> "1.2K", 1250000 -> "1.3M" */
+function compactNum(n) {
+  n = Math.max(0, Math.floor(Number(n) || 0));
+  if (n < 1000) return String(n);
+  if (n < 1e6) return (n / 1000).toFixed(n < 1e4 ? 1 : 0) + 'K';
+  if (n < 1e9) return (n / 1e6).toFixed(n < 1e7 ? 1 : 0) + 'M';
+  return (n / 1e9).toFixed(1) + 'B';
+}
+/* The pages of the third box, from the numbers the gateway gives. Nothing here is a fault state. */
+function metricPages(inp) {
+  var pages = [], list = (inp.quotas && inp.quotas.length) ? inp.quotas : [{ pct: inp.quota, provider: inp.qLabel || '' }];
+  list.forEach(function (q) {
+    var lv = levelOf(q.pct), qcol = col(lv === 'ok' ? 'ok' : (lv === 'warn' ? 'warn' : 'crit'));
+    pages.push({ kind: 'quota', label: String(q.provider).toLowerCase() === 'kiro' ? 'KIRO CREDITS' : (q.provider ? 'QUOTA ' + String(q.provider).toUpperCase().slice(0, 10) : 'QUOTA LEFT'), word: Math.round(q.pct) + '%',
+      color: qcol, sub: lv === 'ok' ? '' : lv.toUpperCase(), border: lv === 'ok' ? col('grid') : qcol, bar: q.pct });
+  });
+  var tps = Number(inp.tps) || 0;
+  pages.push({ kind: 'tps', label: 'TOKENS / S', word: tps > 0 ? (tps >= 100 ? String(Math.round(tps)) : tps.toFixed(1)) : '--',
+    color: tps > 0 ? col('orange') : col('muted'), sub: tps > 0 ? 'recent calls' : 'none lately', border: col('grid'), bar: null });
+  if (inp.tokens) {
+    var tin = Number(inp.tokens.in) || 0, tout = Number(inp.tokens.out) || 0;
+    pages.push({ kind: 'tokens', label: 'TOKENS TODAY', word: compactNum(tin + tout), color: col('text'),
+      sub: 'in ' + compactNum(tin) + ' / out ' + compactNum(tout), border: col('grid'), bar: null });
+  }
+  return pages;
+}
+var metric = { idx: 0, lastClick: -1e9 }, METRIC_RESET_MS = 15000;
+function derive(inp, state) {
+  var d = { work: 'IDLE', wcol: col('muted'), api: 'CALM', acol: col('ok'), wsub: '', asub: '' };
+  if (state === 'waiting') { d.work = 'WAITING'; d.api = '--'; d.acol = col('muted'); return d; }
+  if (state === 'offline') { d.work = 'OFFLINE'; d.api = '--'; d.acol = col('muted'); return d; }
+  if (inp.stallS >= CFG.stallGhostS) { d.work = 'STALLED'; d.wcol = col('warn'); d.wsub = inp.stallS + 's'; }
+  else if (inp.stallS >= CFG.stallUneasyS) { d.work = 'SLOW'; d.wcol = col('warn'); d.wsub = inp.stallS + 's'; }
+  else if (inp.inflight > 0) { d.work = 'BUSY'; d.wcol = col('orange'); d.wsub = inp.inflight + ' running'; }
+  if (inp.storm) { d.api = 'STORM'; d.acol = col('crit'); d.asub = inp.errors30 + ' / 30s'; }
+  else if (inp.errors30 >= CFG.errUneasyN) { d.api = 'SHAKY'; d.acol = col('warn'); d.asub = inp.errors30 + ' / 30s'; }
+  return d;
+}
+/* detail 2 = the whole panel (shield, readouts, strip chart); detail 1 = shield and readouts only */
+var PANEL_SHORT_H = 88;
+function drawPanel(c, inp, state, animT, detail) {
+  var P = { x: PANEL.x, y: PANEL.y, w: PANEL.w, h: detail >= 2 ? PANEL.h : PANEL_SHORT_H }, d = derive(inp, state), lv = levelOf(inp.quota);
+  c.save();
+  c.beginPath(); c.moveTo(P.x + 14, P.y); c.arcTo(P.x + P.w, P.y, P.x + P.w, P.y + P.h, 14); c.arcTo(P.x + P.w, P.y + P.h, P.x, P.y + P.h, 14);
+  c.arcTo(P.x, P.y + P.h, P.x, P.y, 14); c.arcTo(P.x, P.y, P.x + P.w, P.y, 14); c.closePath();
+  c.fillStyle = col('glass'); c.fill(); c.lineWidth = 4; c.strokeStyle = col('bezel'); c.stroke();
+  c.restore();
+  var cp = clamp01(view.calm), mb = metricBox(cp);
+  if (cp < 0.98) {
+    c.save(); c.globalAlpha *= (1 - cp);
+    readoutBox(c, 122, 'WORK', d.work, d.wcol, d.wsub, state === 'ghost' ? col('warn') : col('grid'));
+    readoutBox(c, 258, 'API', d.api, d.acol, d.asub, inp.storm && state !== 'offline' ? col('crit') : col('grid'));
+    c.restore();
+  }
+  /* the remaining box is the one a click changes: each provider's quota, then tokens per second, then tokens today */
+  var pages = metricPages(inp), pg = pages[metric.idx % pages.length];
+  readoutBox(c, mb.x, pg.label, pg.word, pg.color, pg.sub, pg.border, mb.w, mb.size);
+  /* small dots to the right of the bar: there is more to see, and which page this is */
+  var dotStep = pages.length > 5 ? 5 : 6, dotsW = pages.length > 1 ? pages.length * dotStep - 2 : 0;
+  var innerX = mb.x + 8, innerW = mb.w - 16;
+  if (pg.bar !== null) {
+    var barW = innerW - (dotsW ? dotsW + 6 : 0);
+    c.save();
+    c.fillStyle = col('grid'); c.fillRect(innerX, PANEL.y + 72, barW, 3);
+    c.fillStyle = pg.color; c.fillRect(innerX, PANEL.y + 72, barW * clamp01(pg.bar / 100), 3);
+    c.restore();
+  }
+  for (var di = 0; di < pages.length && dotsW; di++) {
+    c.fillStyle = di === metric.idx % pages.length ? col('text') : col('muted', 0.55);
+    c.fillRect(innerX + innerW - dotsW + di * dotStep, PANEL.y + 71, 4, 4);
+  }
+  drawShield(c, state);
+  if (detail < 2) return;
+  /* mini strip chart */
+  c.save();
+  c.fillStyle = col('bg', 0.6); c.fillRect(STRIP.x, STRIP.y, STRIP.w, STRIP.h);
+  c.strokeStyle = col('grid'); c.lineWidth = 1; c.strokeRect(STRIP.x + 0.5, STRIP.y + 0.5, STRIP.w - 1, STRIP.h - 1);
+  c.beginPath();
+  for (var gx = 1; gx < 8; gx++) { var x = Math.round(STRIP.x + STRIP.w * gx / 8) + 0.5; c.moveTo(x, STRIP.y); c.lineTo(x, STRIP.y + STRIP.h); }
+  c.strokeStyle = col('grid', 0.5); c.stroke();
+  c.beginPath(); c.lineWidth = 1.6; c.lineJoin = 'round'; c.strokeStyle = col('orange');
+  for (var i = 0; i < samples.length; i++) {
+    var px = STRIP.x + i * (STRIP.w / STRIP.n), py = STRIP.y + STRIP.h - 4 - samples[i] * (STRIP.h - 10);
+    if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
+  }
+  c.stroke();
+  c.strokeStyle = col('crit'); c.lineWidth = 1.6;
+  for (var j = 0; j < faults.length; j++) {
+    if (!faults[j]) continue;
+    var fx = STRIP.x + j * (STRIP.w / STRIP.n);
+    c.beginPath(); c.moveTo(fx, STRIP.y + STRIP.h - 3); c.lineTo(fx, STRIP.y + 6); c.stroke();
+  }
+  c.restore();
+  txt(c, 'REQ / ERRORS', STRIP.x + 6, STRIP.y + 12, 8, col('muted'));
+  if (live.kiroActive) txt(c, 'KIRO WORKING', STRIP.x + STRIP.w - 8, STRIP.y + 12, 8, col('orange'), 'right', true);      /* Kiro's hooks say it is busy */
+}
+
+function drawShield(c, state) {
+  var x0 = 172, y = PANEL.y + 9, n = 20, segW = 13, gap = 2, h = 11, waiting = state === 'waiting';
+  txt(c, 'SHIELD', 122, y + 9, 8, col('muted'));
+  for (var i = 0; i < n; i++) {
+    var lo = i / n * 100, hi = (i + 1) / n * 100, x = x0 + i * (segW + gap);
+    var fill = clamp01((shield.v - lo) / (hi - lo)), tfill = clamp01((shield.trail - lo) / (hi - lo));
+    c.fillStyle = col('shieldDim'); c.fillRect(x, y, segW, h);
+    if (waiting) continue;
+    if (tfill > fill) { c.fillStyle = col('icing', 0.85); c.fillRect(x, y, segW * tfill, h); }
+    if (fill > 0) { c.fillStyle = shield.broken ? col('crit') : (shield.v < 35 ? col('warn') : col('shield')); c.fillRect(x, y, segW * fill, h); }
+  }
+  var right = 478 + 4;
+  if (waiting) txt(c, '--', right, y + 9, 9, col('muted'));
+  else if (shield.broken) {
+    var flash = Math.floor(animT * 4) % 2 === 0 || quiet;
+    txt(c, 'BROKEN', right, y + 9, 9, flash ? col('crit') : col('warn'), 'left', true);
+  } else txt(c, Math.round(shield.v) + '%', right, y + 9, 9, col('muted'));
+}
+/* The strip of the small view, in screen pixels (its type never scales): a thin shield bar, and under it one word on the
+   left (what he is doing) and one number on the right (the page a click cycles). The caller has already applied the breath. */
+function cardRect(W, H, cardH) { return { x: 6, y: H - cardH, w: W - 12, h: cardH - 4 }; }
+/* the number on the strip, with just enough unit to tell the pages apart (the toast names the page on a click) */
+function miniValue(pg) {
+  if (pg.kind === 'tps') return pg.word === '--' ? '--' : pg.word + '/s';
+  if (pg.kind === 'tokens') return pg.word + ' tok';
+  return pg.word;
+}
+function drawSmallCard(c, W, H, L, inp, state) {
+  if (L.panelA < 0.01) return;
+  var R = cardRect(W, H, L.cardH), x0 = R.x, y0 = R.y, w = R.w, h = R.h, inner = w - 16;
+  var st = smallStatus(inp, state), pages = metricPages(inp), pg = pages[metric.idx % pages.length];
+  c.save(); c.globalAlpha = L.panelA;
+  c.beginPath(); c.moveTo(x0 + 8, y0); c.arcTo(x0 + w, y0, x0 + w, y0 + h, 8); c.arcTo(x0 + w, y0 + h, x0, y0 + h, 8);
+  c.arcTo(x0, y0 + h, x0, y0, 8); c.arcTo(x0, y0, x0 + w, y0, 8); c.closePath();
+  c.fillStyle = col('glass'); c.fill(); c.lineWidth = 2; c.strokeStyle = col('bezel'); c.stroke();
+  /* shield: the whole bar, no number */
+  var sx = x0 + 8, sy = y0 + 7;
+  c.fillStyle = col('shieldDim'); c.fillRect(sx, sy, inner, 4);
+  if (state !== 'waiting') {
+    var flash = shield.broken && !(Math.floor(animT * 4) % 2 === 0 || quiet);
+    c.fillStyle = col('icing', 0.85); c.fillRect(sx, sy, inner * clamp01(shield.trail / 100), 4);
+    c.fillStyle = shield.broken ? col(flash ? 'warn' : 'crit') : (shield.v < 35 ? col('warn') : col('shield')); c.fillRect(sx, sy, inner * clamp01(shield.v / 100), 4);
+  }
+  /* the word and the number */
+  txt(c, st.word, sx, y0 + 25, 12, st.color, 'left', true, Math.round(inner * 0.58));
+  txt(c, miniValue(pg), sx + inner, y0 + 25, 12, pg.color, 'right', true, Math.round(inner * 0.4));
+  /* Kiro's hooks say it is busy */
+  if (live.kiroActive) {
+    c.fillStyle = col('bg', 0.8); c.fillRect(x0 + w - 70, y0 - 15, 70, 13);
+    txt(c, 'KIRO WORKING', x0 + w - 4, y0 - 5, 8, col('orange'), 'right', true);
+  }
+  c.restore();
+}
+/* area = where the banner slides across: the strip chart when it is visible, otherwise over the readouts */
+function drawBanner(c, area) {
+  if (!banner) return;
+  var el = clockMs - banner.t0;
+  if (el > BANNER_MS) { banner = null; return; }
+  var inT = Math.min(1, el / 250), outT = Math.max(0, (el - (BANNER_MS - 350)) / 350);
+  var ease = 1 - Math.pow(1 - inT, 3), w = area.w, h = 34, y = area.y + (area.dy === undefined ? 17 : area.dy);
+  var x = area.x + (-w * (1 - ease)) + (w * outT);
+  var b = banner.b;
+  c.save();
+  c.beginPath(); c.rect(area.x, area.y, area.w, area.h); c.clip();
+  c.beginPath(); c.moveTo(x + 14, y); c.lineTo(x + w, y); c.lineTo(x + w - 14, y + h); c.lineTo(x, y + h); c.closePath();
+  c.fillStyle = col('bg', 0.94); c.fill();
+  c.lineWidth = 1.5; c.strokeStyle = col(b.color); c.stroke();
+  c.fillStyle = col(b.color); c.fillRect(x + 6, y + 4, 5, h - 8);
+  txt(c, b.title, x + 24, y + 23, 16, col(b.color), 'left', true, w - 40);
+  if (!area.noSub) txt(c, b.sub, x + w - 28, y + 21, 9, col('muted'), 'right');
+  c.restore();
+}
+
+/* ---------- adaptive view: pure functions (unit tested) ---------- */
+
+/* the part of the 640x424 drawing each size needs, in drawing units */
+var BOX = { full: { x: 88, y: 20, w: 464, h: 366 }, s: { x: 88, y: 20, w: 464, h: 288 }, xs: { x: 225, y: 20, w: 200, h: 185 }, card: { x: 225, y: 20, w: 200, h: 185 } };
+/* Two views you switch between (scroll the wheel over the window, V, or the menu). Large is the whole drawing. Small is its own layout:
+   a bust above a plain card with one word, one number and the shield. The desktop client resizes the window for each. */
+var VIEWS = ['large', 'small'];
+var viewMode = 'large';
+var CARD_MIN_W = 130, CARD_MIN_H = 120;              /* below this even the card does not fit, so the one-line view is used */
+function isView(v) { return typeof v === 'string' && VIEWS.indexOf(v) >= 0; }
+function nextView(v) { return VIEWS[(VIEWS.indexOf(isView(v) ? v : VIEWS[0]) + 1) % VIEWS.length]; }
+function clampN(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+/* screen pixels the strip takes at the bottom of the small view; the type inside never scales, so the height is fixed */
+var MINI_H = 36;
+function cardHeight(H) { return MINI_H; }
+var STATUS_H = 26;                                    /* screen pixels for the one-line status in the small views */
+var TIER_MIN_SCALE = { full: 0.85, s: 0.7 };         /* below this the small print gets too small, so a simpler view is used */
+var IDLE_MS = 30000, CHROME_HOLD_MS = 1500;
+
+function lerp(a, b, k) { return a + (b - a) * k; }
+function boxScale(box, W, H, reserve) { return Math.min(W / box.w, Math.max(10, H - reserve) / box.h); }
+/* which view fits this window: full (character + whole panel), s (character + readouts), xs (character + one line) */
+function pickTier(W, H) {
+  if (boxScale(BOX.full, W, H, 0) >= TIER_MIN_SCALE.full) return 'full';
+  if (boxScale(BOX.s, W, H, 0) >= TIER_MIN_SCALE.s) return 's';
+  return 'xs';
+}
+/* k = 0..1 is how far the idle "compact" view has taken over. In the xs view it is always 1. */
+function tierFor(mode, W, H) {
+  if (mode === 'small') return W >= CARD_MIN_W && H >= CARD_MIN_H ? 'card' : 'xs';
+  return pickTier(W, H);
+}
+function layoutFor(W, H, k, mode) {
+  var tier = tierFor(mode, W, H), kk = tier === 'xs' ? 1 : (tier === 'card' ? 0 : clamp01(k));      /* the small view is already as quiet as the compact one */
+  var A = BOX[tier], B = BOX.xs;
+  var box = { x: lerp(A.x, B.x, kk), y: lerp(A.y, B.y, kk), w: lerp(A.w, B.w, kk), h: lerp(A.h, B.h, kk) };
+  var cardH = tier === 'card' ? cardHeight(H) : 0;
+  var reserve = tier === 'card' ? lerp(cardH, STATUS_H, kk) : STATUS_H * kk, avail = Math.max(10, H - reserve);
+  var s = Math.min(W / box.w, avail / box.h);
+  return {
+    tier: tier, k: kk, s: s, reserve: reserve, box: box, cardH: cardH,
+    ox: (W - box.w * s) / 2 - box.x * s,
+    oy: (avail - box.h * s) / 2 - box.y * s,
+    detail: tier === 'full' ? 2 : 1,
+    panelA: tier === 'xs' ? 0 : 1 - kk,
+    statusA: kk
+  };
+}
+/* what the small card says in big letters: the API word when it is not calm, otherwise what he is doing */
+function smallStatus(inp, state) {
+  var d = derive(inp, state), apiBad = d.api !== 'CALM' && d.api !== '--';
+  if (apiBad) return { word: d.api, color: d.acol, sub: 'errors ' + d.asub };
+  var sub = d.wsub;
+  if (!sub) sub = d.work === 'IDLE' ? 'all calm' : (d.work === 'WAITING' ? 'no data yet' : (d.work === 'OFFLINE' ? 'no answer' : ''));
+  return { word: d.work, color: d.wcol, sub: sub };
+}
+/* Scrolling the wheel over the window switches the view: down = Small, up = Large. Each direction names its target, so a long
+   spin or a trackpad's trailing events do the same thing again (nothing), never flip back and forth. A click is only for the number. */
+function wheelView(current, deltaY) {
+  if (typeof deltaY !== 'number' || !isFinite(deltaY) || deltaY === 0) return null;
+  var want = deltaY > 0 ? 'small' : 'large';
+  return want === current ? null : want;
+}
+/* he goes to the compact view only after sleeping a long while with nobody touching the window */
+function compactWanted(state, nowMs, idleSince, lastMove, idleMs) {
+  return state === 'asleep' && idleSince !== null && nowMs - Math.max(idleSince, lastMove) >= idleMs;
+}
+/* The floating details (state list, raw inputs, caption, key hints) are off by default.
+   They show when pinned (H, or ?chrome=1), or on mouse activity if hover reveal is switched on. */
+function chromeWanted(inside, nowMs, lastMove, pinned, reveal) { return !!pinned || (!!reveal && !!inside && nowMs - lastMove < CHROME_HOLD_MS); }
+function stepToward(v, target, dtS, upPerS, downPerS) {
+  var rate = target > v ? upPerS : downPerS, d = target - v, m = rate * dtS;
+  return Math.abs(d) <= m ? target : v + (d > 0 ? m : -m);
+}
+function bannerArea(tier) {
+  if (tier === 'full') return STRIP;
+  if (tier === 's') return { x: STRIP.x, y: PANEL.y + 20, w: STRIP.w, h: 68 };
+  return { x: 215, y: 150, w: 210, h: 50, noSub: true };
+}
+
+/* A click changes what the third box shows (pure: returns the next page index). It never touches his state. */
+function nextMetric(idx, count) { return count > 0 ? (idx + 1) % count : 0; }
+/* after a while without clicks the box goes back to the first page, the tightest quota */
+function metricIdxAfter(idx, nowMs, lastClickMs, resetMs) { return nowMs - lastClickMs >= resetMs ? 0 : idx; }
+
+var view = { W: 640, H: 424, inside: false, toast: null, calm: 0, helpOn: false, lastMove: -1e9, chromeA: 0, k: 0, idleSince: null, pinned: false, hoverReveal: false, idleMs: IDLE_MS };
+
+/* ---------- motion: breathing, event reactions, treats (the pure parts are unit tested) ----------
+   Three layers. Always on and tiny: breathing, blinking. Brief reactions to real events: a call finished, an error,
+   a long call that worked. And the state itself (the seven expressions). Calm, the default, has only the first and the
+   last; Lively adds the reactions; Show makes them bigger and quicker for demos. */
+
+var MOTIONS = ['calm', 'lively', 'show'];
+var MOTION_POLICY = {
+  calm: { enabled: false, gain: 0, gapMs: 1500, breath: 1 },
+  lively: { enabled: true, gain: 1, gapMs: 1500, breath: 1 },
+  show: { enabled: true, gain: 1.5, gapMs: 700, breath: 1.4 }
+};
+function isMotion(m) { return typeof m === 'string' && MOTIONS.indexOf(m) >= 0; }
+function motionPolicy(level) { return MOTION_POLICY[isMotion(level) ? level : 'calm']; }
+function nextMotion(m) { return MOTIONS[(MOTIONS.indexOf(isMotion(m) ? m : 'calm') + 1) % MOTIONS.length]; }
+var motion = 'calm';
+function activePolicy() { return quiet ? MOTION_POLICY.calm : motionPolicy(motion); }
+
+var FX_PRIORITY = { pulse: 1, cheer: 2, flinch: 3 };
+var FX_TAU = { pulse: 0.35, flinch: 0.55, cheer: 1.3 };
+var fx = { pulse: 0, flinch: 0, cheer: 0 };
+var fxGate = { lastAt: -1e9, lastKind: '' };
+/* which reaction an event deserves: an error flinches, a long call that worked is a cheer, any other call is a pulse.
+   Events that are already old (for example right after start) are not replayed. */
+function eventReaction(e) {
+  if (!e || !(e.ageMs <= 4000)) return null;
+  if (e.err) return 'flinch';
+  return e.ms >= 60000 ? 'cheer' : 'pulse';
+}
+/* at most one reaction per gap; a more important one may cut in; nothing at all when the level is calm */
+function gateReaction(gate, kind, nowMs, policy) {
+  if (!policy.enabled || !FX_PRIORITY[kind]) return false;
+  if (nowMs - gate.lastAt < policy.gapMs && FX_PRIORITY[kind] <= FX_PRIORITY[gate.lastKind]) return false;
+  gate.lastAt = nowMs; gate.lastKind = kind;
+  return true;
+}
+function decayFx(f, dtS) { for (var k in FX_TAU) f[k] = f[k] < 0.002 ? 0 : f[k] * Math.exp(-dtS / FX_TAU[k]); }
+function fxActive(f) { return f.pulse > 0 || f.flinch > 0 || f.cheer > 0; }
+/* crossing a whole step of tokens in a day; the first look only records where the count is */
+function milestone(prevM, total, step) {
+  var m = Math.floor(Math.max(0, Number(total) || 0) / step);
+  if (prevM === null || prevM === undefined) return { m: m, crossed: false };
+  return { m: m, crossed: m > prevM };
+}
+/* The scripted demo (a 60 second loop) reacts too, so the web demo behaves like the real thing:
+   pulses while it works, flinches in the error storm, a cheer when it recovers. Times are seconds into the loop. */
+var DEMO_REACTIONS = [[9.5, 'pulse'], [12, 'pulse'], [14.5, 'pulse'], [17, 'pulse'], [19, 'flinch'], [20.5, 'flinch'], [22.5, 'flinch'], [24, 'flinch'], [25.5, 'flinch'],
+  [30, 'cheer'], [31.5, 'pulse'], [34, 'pulse'], [36.5, 'pulse'], [52, 'cheer']];
+function demoReactionsBetween(u0, u1) {
+  var out = [];
+  for (var i = 0; i < DEMO_REACTIONS.length; i++) {
+    var t = DEMO_REACTIONS[i][0], hit = u1 >= u0 ? (t > u0 && t <= u1) : (t > u0 || t <= u1);
+    if (hit) out.push(DEMO_REACTIONS[i][1]);
+  }
+  return out;
+}
+/* What Kiro's own activity (hook events the app reads from a small file, see docs) makes him do */
+var KIRO_REACTIONS = { 'task-done': 'cheer', stop: 'pulse', prompt: 'pulse', 'task-start': 'pulse' };
+function kiroReaction(type) { return own(KIRO_REACTIONS, type) ? KIRO_REACTIONS[type] : null; }
+function ingestKiro(k) {
+  if (!k || typeof k !== 'object') return;
+  live.kiroActive = k.active === true;
+  (Array.isArray(k.events) ? k.events : []).forEach(function (e) {
+    if (!e || !(e.seq > live.kiroSeq)) return;
+    live.kiroSeq = e.seq;
+    var kind = e.ageMs <= 4000 ? kiroReaction(e.type) : null;
+    if (kind && fire(kind) && e.type === 'task-done') showToast('KIRO: TASK DONE');
+  });
+}
+function fire(kind) {
+  var p = activePolicy();
+  if (!gateReaction(fxGate, kind, clockMs, p)) return false;
+  fx[kind] = p.gain;
+  if (kind === 'flinch') crumbBurst(6);
+  if (kind === 'cheer') spawnTreats(10);
+  return true;
+}
+
+/* bits that fall off him when something goes wrong (cookie crumbs, pumpkin chips, fur, lint) */
+function crumbBurst(n) {
+  for (var i = 0; i < n && crumbs.length < 30; i++) {
+    crumbs.push({ x: HEAD.x + (Math.random() - 0.5) * 110, y: HEAD.y + 10 + Math.random() * 40, vy: 25 + Math.random() * 35, life: 1 });
+  }
+}
+/* confetti for a cheer: small coloured squares that drift down and fade */
+var TREAT_COLORS = ['orange', 'pk', 'ok', 'sweat', 'hatLight', 'blush'];
+var treats = [];
+function spawnTreats(n) {
+  for (var i = 0; i < n && treats.length < 30; i++) {
+    treats.push({ x: HEAD.x + (Math.random() - 0.5) * 240, y: HEAD.y - 95 - Math.random() * 40, vx: (Math.random() - 0.5) * 36, vy: 60 + Math.random() * 60, life: 1, c: TREAT_COLORS[i % TREAT_COLORS.length] });
+  }
+}
+/* Wisps: while he is possessed, faint wisps rise off him. Pure stepping function with the random numbers passed in. */
+var wisps = [];
+function stepWisps(list, dtS, ghostAmt, still, rnd) {
+  var out = [], i;
+  for (i = 0; i < list.length; i++) {
+    var w = list[i];
+    w.y -= w.vy * dtS; w.x += Math.sin(w.ph + w.life * 4) * 6 * dtS; w.life -= dtS * 0.4;
+    if (w.life > 0) out.push(w);
+  }
+  if (!still && ghostAmt > 0.5 && out.length < 16 && rnd() < dtS * 3) {
+    out.push({ x: HEAD.x + (rnd() - 0.5) * 190, y: HEAD.y + 30 + rnd() * 60, vy: 16 + rnd() * 18, life: 1, ph: rnd() * 6.28, r: 4 + rnd() * 5 });
+  }
+  return out;
+}
+
+/* A bat that crosses the top of the window now and then (not in Calm, and rarely): 6 to 12 minutes apart, 20 to 40 s in Show. */
+var BAT_MS = 3400;
+var bat = { nextAt: null, from: null };
+function batGap(level, r) {
+  if (level === 'show') return 20000 + 20000 * r;
+  if (level === 'lively') return 360000 + 360000 * r;
+  return null;                                           /* calm: never */
+}
+function batDue(b, level, nowMs, r) {
+  var gap = batGap(level, r);
+  if (gap === null) { b.nextAt = null; return false; }
+  if (b.nextAt === null) { b.nextAt = nowMs + (level === 'show' ? gap : 90000 + 90000 * r); return false; }
+  if (nowMs < b.nextAt) return false;
+  b.nextAt = nowMs + BAT_MS + gap;
+  return true;
+}
+/* where the bat is, 0..1 of the way across; null when it is not flying */
+function batAt(startMs, nowMs, W, H) {
+  var k = (nowMs - startMs) / BAT_MS;
+  if (startMs === null || k < 0 || k > 1) return null;
+  return { x: -30 + (W + 60) * k, y: H * 0.1 + Math.sin(k * 9) * 9 + Math.sin(k * Math.PI) * -H * 0.04, flap: Math.sin(nowMs / 55) };
+}
+function stepTreats(dtS) {
+  for (var i = 0; i < treats.length; i++) { var p = treats[i]; p.x += p.vx * dtS; p.y += p.vy * dtS; p.life -= dtS * 0.55; }
+  treats = treats.filter(function (p) { return p.life > 0; });
+}
+
+/* The whole window breathes with him. The size only ever goes down from the fitted size and comes back, so nothing is
+   pushed past the window edge. Asleep is deep and slow, alarm is quick and shallow, offline does not breathe. */
+var BREATH = { waiting: [0.006, 4.2], asleep: [0.016, 4.6], awake: [0.008, 3.4], uneasy: [0.010, 2.6], alarm: [0.012, 1.5], ghost: [0.014, 5.5], offline: [0, 4] };
+var breath = { phase: 0, amp: 0, rate: Math.PI / 2 };
+/* he breathes faster (and a little deeper) the faster tokens are being produced: up to 1.8 times as fast at 60 tokens a second */
+function breathTempo(tps) { return 1 + 0.8 * clamp01((Number(tps) || 0) / 60); }
+function stepBreath(b, state, dtS, still, gain, tps) {
+  var t = BREATH[state] || BREATH.awake, tempo = breathTempo(tps);
+  var amp = still ? 0 : t[0] * gain * (1 + 0.25 * (tempo - 1) / 0.8), rate = TWO_PI / t[1] * tempo, k = 1 - Math.exp(-dtS / 0.8);
+  b.amp += (amp - b.amp) * k; b.rate += (rate - b.rate) * k;
+  b.phase = (b.phase + b.rate * dtS) % TWO_PI;
+}
+function breathScale(b) { return 1 - b.amp * (0.5 + 0.5 * Math.sin(b.phase)); }
+
+/* When nothing is moving but the breath, drawing at about 12 frames a second is enough */
+function isCalmIdle(state, fxOn, chromeA, toastOn, k, simOn, treatsOn) {
+  return (state === 'asleep' || state === 'offline' || state === 'waiting') && !fxOn && chromeA < 0.01 && !toastOn && (k < 0.01 || k > 0.99) && !simOn && !treatsOn;
+}
+function frameIntervalMs(calmIdle) { return calmIdle ? 83 : 33; }
+
+/* In the desktop client the single-letter shortcuts that fake faults or force states are off: they would fire while you type */
+var DEV = true, IS_CLIENT = false, NO_HELP = false;
+var SAFE_KEYS = 'sScCqQmMvV';
+function keyAllowed(k, dev) { return !!dev || (typeof k === 'string' && k.length === 1 && SAFE_KEYS.indexOf(k) >= 0); }
+var tapPhase = 0, candlePhase = 0, fxHold = null, FREEZE = false, frozenOnce = false;
+
+/* ---------- state, loop ---------- */
+
+var T = 0, animT = 0, clockMs = 0, auto = true, paused = false, forced = 'awake';
+var mem = { state: 'waiting', since: 0, pending: null, pendingSince: 0 };
+var cur = { inp: scriptAt(0) };
+var canvas, ctx, layerB, lbCtx, layerF, lfCtx;
+
+/* ---------- live data from the local bridge (magpie-bridge.mjs) ---------- */
+
+var live = { on: false, snap: null, okAt: 0, lastSeq: 0, everUp: false, kiroSeq: 0, kiroActive: false, noticed: '' };
+
+/* Where the numbers come from. With no Magpie to be found (never connected, still not up after a grace period) the
+   page shows its demo data instead of waiting forever, and says so on the plate. Once Magpie has been seen it stays real:
+   if it then goes away, that is a genuine "line lost". */
+var FALLBACK_AFTER_MS = 8000;
+function sourceChoice(everUp, probeNow, sinceStartMs, graceMs) {
+  if (probeNow === 'up' || everUp) return 'live';
+  return sinceStartMs >= graceMs ? 'demo' : 'live';
+}
+function usingDemo() { return live.on && sourceChoice(live.everUp, live.snap ? live.snap.probe : 'none', clockMs, FALLBACK_AFTER_MS) === 'demo'; }
+/* the stall thresholds belong to the data: real requests are slow, the demo script is quick */
+function thresholdsFor(real) { return real ? { u: 120, g: 300 } : { u: 45, g: 90 }; }
+/* pure: a bridge snapshot (or nothing yet) -> the inputs the state machine understands */
+function mapSnapshot(snap, ageMs) {
+  var none = { probe: 'none', inflight: 0, stallS: 0, errors30: 0, storm: false, quota: 100, qLabel: '', quotas: [], tps: 0, tokens: null };
+  if (!snap) return none;
+  var q = snap.quota || { pct: 100, provider: '' };
+  var extra = { quotas: Array.isArray(snap.quotas) ? snap.quotas : [], tps: Number(snap.tps) || 0, tokens: snap.tokens || null };
+  if (ageMs > 4000 || snap.probe === 'lost') return { probe: 'lost', inflight: 0, stallS: 0, errors30: 0, storm: false, quota: q.pct, qLabel: q.provider, quotas: extra.quotas, tps: 0, tokens: extra.tokens };
+  if (snap.probe !== 'up') return none;
+  return { probe: 'up', inflight: snap.inflight, stallS: snap.oldestS, errors30: snap.errors30, storm: !!snap.storm, quota: q.pct, qLabel: q.provider, quotas: extra.quotas, tps: extra.tps, tokens: extra.tokens };
+}
+function liveInputs() {
+  var snap = live.snap;
+  /* Magpie never seen yet: that is "waiting", not "line lost" */
+  if (snap && !live.everUp && snap.probe === 'lost') snap = Object.assign({}, snap, { probe: 'none' });
+  return mapSnapshot(snap, snap ? performance.now() - live.okAt : 0);
+}
+function ingestEvents(evs) {
+  evs.forEach(function (e) {
+    if (e.seq <= live.lastSeq) return;
+    live.lastSeq = e.seq;
+    var kind = eventReaction(e);
+    if (kind) fire(kind);
+    var idx = samples.length - 1 - Math.round(e.ageMs / 120);
+    if (idx >= 0 && idx < samples.length) { samples[idx] = Math.max(samples[idx], e.err ? 0.9 : 0.55); if (e.err) faults[idx] = true; }
+  });
+}
+function startLive() {
+  live.on = true;
+  function poll() {
+    fetch('/api/state', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (snap) {
+      live.snap = snap; live.okAt = performance.now(); ingestEvents(snap.events || []); ingestKiro(snap.kiro);
+      if (snap.tokens) {                                   /* a whole million tokens today is worth a small cheer */
+        var tot = (Number(snap.tokens.in) || 0) + (Number(snap.tokens.out) || 0), ms = milestone(live.tokM, tot, 1000000);
+        live.tokM = ms.m;
+        if (ms.crossed && fire('cheer')) { spawnTreats(14); showToast(compactNum(ms.m * 1000000) + ' TOKENS TODAY'); }
+      }
+    }).catch(function () {});
+  }
+  poll();
+  setInterval(poll, 1000);
+}
+
+/* ---------- simulated disturbances: applied inside this page only, never sent anywhere ---------- */
+
+var DIST_MS = { errors: 8000, slow: 15000, stall: 15000, lost: 6000 };
+var DIST_NAME = { errors: 'api errors', slow: 'slow request', stall: 'stalled request', lost: 'line lost' };
+var CHAOS_PLAN = [{ at: 0, type: 'slow' }, { at: 20000, type: 'errors' }, { at: 36000, type: 'stall' }, { at: 56000, type: 'lost' }];
+var dist = [], chaos = null;
+function activeDist(list, nowMs) { return list.filter(function (d) { return d.until > nowMs; }); }
+/* returns a copy; the real inputs are never modified and quota is never touched */
+function applyDisturbance(inp, list, nowMs) {
+  var out = {}, k;
+  for (k in inp) out[k] = inp[k];
+  activeDist(list, nowMs).forEach(function (d) {
+    if (d.type === 'errors') { out.storm = true; out.errors30 = Math.max(out.errors30, 5); out.inflight = Math.max(out.inflight, 1); }
+    else if (d.type === 'slow') { out.stallS = Math.max(out.stallS, CFG.stallUneasyS + 30); out.inflight = Math.max(out.inflight, 1); }
+    else if (d.type === 'stall') { out.stallS = Math.max(out.stallS, CFG.stallGhostS + 100); out.inflight = Math.max(out.inflight, 1); }
+    else if (d.type === 'lost') out.probe = 'lost';
+  });
+  return out;
+}
+/* true only for a key the object really has (so "__proto__" and friends from an address or a menu never count) */
+function own(o, k) { return typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k); }
+function triggerDist(type) {
+  if (!own(DIST_MS, type)) return;
+  dist = activeDist(dist, clockMs).filter(function (d) { return d.type !== type; });
+  dist.push({ type: type, until: clockMs + DIST_MS[type] });
+}
+function simActive() { return activeDist(dist, clockMs).length > 0; }
+function simNames() { return activeDist(dist, clockMs).map(function (d) { return DIST_NAME[d.type]; }).join(' + '); }
+function simErrorsActive() { return activeDist(dist, clockMs).some(function (d) { return d.type === 'errors'; }); }
+function toggleChaos() { chaos = chaos ? null : { t0: clockMs, done: {} }; }
+function stepChaos() {
+  if (!chaos) return;
+  var el = clockMs - chaos.t0;
+  CHAOS_PLAN.forEach(function (e, i) { if (!chaos.done[i] && el >= e.at) { chaos.done[i] = true; triggerDist(e.type); } });
+  if (el > 70000) chaos = null;
+}
+
+/* Called every tick: notices Magpie appearing or not being there, and keeps the thresholds in step with the data source. */
+function trackSource() {
+  if (!live.on) return;
+  if (live.snap && live.snap.probe === 'up') live.everUp = true;
+  var demo = usingDemo(), th = thresholdsFor(!demo);
+  CFG.stallUneasyS = th.u; CFG.stallGhostS = th.g;
+  var now = demo ? 'demo' : (live.everUp ? 'live' : '');
+  if (now && now !== live.noticed) {
+    if (live.noticed === '' && now === 'demo') showToast('NO MAGPIE FOUND - SHOWING DEMO DATA');
+    else if (live.noticed === 'demo' && now === 'live') showToast('MAGPIE CONNECTED');
+    live.noticed = now;
+  }
+}
+function currentInputs() {
+  var a = applyDisturbance(live.on && !usingDemo() ? liveInputs() : scriptAt(T), dist, clockMs);
+  if (auto) return a;
+  var f = forcedInputs(forced);
+  return { probe: f.probe, inflight: f.inflight, stallS: f.stallS, errors30: f.errors30, storm: f.storm, quota: a.quota, qLabel: a.qLabel, quotas: a.quotas, tps: a.tps, tokens: a.tokens };
+}
+function tick(dtMs) {
+  var dt = Math.max(0, Math.min(100, dtMs));
+  animT += dt / 1000; clockMs += dt;
+  if (!paused) T += dt / 1000;
+  stepChaos();
+  trackSource();
+  metric.idx = metricIdxAfter(metric.idx, clockMs, metric.lastClick, METRIC_RESET_MS);
+  var inp = currentInputs(), prevState = mem.state;
+  mem = auto ? nextState(mem, inp, clockMs) : { state: forced, since: clockMs, pending: null, pendingSince: 0 };
+  if (mem.state !== prevState && !quiet) {
+    var bn = bannerFor(prevState, mem.state, clockMs, bannerLast);
+    if (bn) banner = { b: bn, t0: clockMs };
+  }
+  stepShield(shield, shieldTarget(inp), dt / 1000);
+  setTarget(mem.state, levelOf(inp.quota));
+  stepRig(dt / 1000);
+  updateCrumbs(dt / 1000);
+  sampleAcc += dt;
+  while (sampleAcc >= 120) { pushSample(inp, mem.state); sampleAcc -= 120; }
+  cur.inp = inp;
+  /* the view: hover chrome fades in fast and out slowly; the compact view comes in slowly and leaves fast */
+  if (mem.state === 'asleep') { if (view.idleSince === null) view.idleSince = clockMs; } else view.idleSince = null;
+  view.chromeA = stepToward(view.chromeA, chromeWanted(view.inside, clockMs, view.lastMove, view.pinned, view.hoverReveal) ? 1 : 0, dt / 1000, 1 / 0.15, 1 / 0.4);
+  view.k = stepToward(view.k, compactWanted(mem.state, clockMs, view.idleSince, view.lastMove, view.idleMs) ? 1 : 0, dt / 1000, 1 / 1.2, 1 / 0.35);
+  /* the panel goes quiet when there is nothing to report: slowly in, quickly out */
+  view.calm = stepToward(view.calm, panelCalm(derive(inp, mem.state)) ? 1 : 0, dt / 1000, 1 / 0.7, 1 / 0.25);
+  /* motion */
+  decayFx(fx, dt / 1000); stepTreats(dt / 1000);
+  wisps = stepWisps(wisps, dt / 1000, rig.ghost, quiet, Math.random);
+  if (!quiet && batDue(bat, motion, clockMs, Math.random)) bat.from = clockMs;
+  if (!auto || paused) { /* previews and pauses do not trigger the scripted demo reactions */ }
+  else if (!live.on || usingDemo()) {
+    var u0 = ((T - dt / 1000) % 60 + 60) % 60, u1 = T % 60, ks = demoReactionsBetween(u0, u1);
+    for (var di = 0; di < ks.length; di++) fire(ks[di]);
+  }
+  if (fxHold) fx[fxHold] = 1.2;                         /* ?fxhold=pulse|flinch|cheer keeps one reaction on, for screenshots */
+  /* the speed that counts is the speed right now: tokens only flow while a call is in flight */
+  var effTps = inp.inflight > 0 ? (Number(inp.tps) || 0) : 0;
+  tapPhase = (tapPhase + (dt / 1000) * (3.2 + 3.2 * clamp01(effTps / 60))) % (TWO_PI * 64);
+  candlePhase = (candlePhase + (dt / 1000) * (8 + 8 * clamp01(effTps / 60))) % (TWO_PI * 64);
+  stepBreath(breath, mem.state, dt / 1000, quiet, MOTION_POLICY[isMotion(motion) ? motion : 'calm'].breath, effTps);
+}
+
+/* The DEMO / LIVE plate is the one piece of text that never hides. */
+function plateText(W) {
+  var sim = simActive(), real = live.on && !usingDemo();
+  if (!auto && !sim) return 'PREVIEW';
+  if (W < 470) return sim ? (real ? 'LIVE+SIM' : 'DEMO+SIM') : (real ? 'LIVE' : 'DEMO');
+  if (sim) return real ? 'LIVE + SIMULATED' : 'DEMO + SIMULATED';
+  return real ? 'LIVE  MAGPIE' : (live.on ? 'DEMO  NO MAGPIE FOUND' : 'DEMO  SYNTHETIC DATA');
+}
+/* The plate only speaks up when the numbers are not real: demo data, or a simulated disturbance on top of live data. */
+function plateVisible() { return !live.on || usingDemo() || simActive() || !auto; }
+function drawPlate(c, W) {
+  var plateCol = simActive() ? col('warn') : col('text'), s = plateText(W);
+  c.font = 'bold 9px ' + FONT;
+  var w = Math.ceil(c.measureText(s).width) + 14, x = W - w - 8, y = 8;
+  c.save();
+  c.fillStyle = col('bg', 0.85); c.fillRect(x, y, w, 18);
+  c.lineWidth = 1; c.strokeStyle = plateCol; c.strokeRect(x + 0.5, y + 0.5, w - 1, 17);
+  c.restore();
+  txt(c, s, x + w / 2, y + 13, 9, plateCol, 'center', true);
+}
+/* The one-line status of the small and compact views: what he is doing, the API word if it is not calm, the quota */
+function statusLine(inp, state) {
+  var d = derive(inp, state), apiBad = d.api !== 'CALM' && d.api !== '--', parts = [d.work];
+  if (apiBad) parts.push(d.api);
+  if (state !== 'waiting' && state !== 'offline') parts.push((inp.qLabel ? String(inp.qLabel).toUpperCase().slice(0, 10) + ' ' : '') + Math.round(inp.quota) + '%');
+  return { text: parts.join('  |  '), color: apiBad ? d.acol : d.wcol };
+}
+/* everything that hides until the mouse is over the window: title, state list, raw inputs, caption, key hints */
+function drawHoverChrome(c, W, H, a) {
+  c.save(); c.globalAlpha = a;
+  var inp = cur.inp;
+  c.fillStyle = col('bg', 0.78);
+  c.fillRect(0, 0, W, 30);                                   /* title strip */
+  c.fillRect(0, 38, 106, 18 + STATES.length * 20);           /* state list (stays above his hand) */
+  c.fillRect(W - 134, 38, 134, 22 + 6 * 14);                 /* raw inputs */
+  c.fillRect(0, H - 40, W, 40);                              /* caption and key hints */
+  txt(c, (live.on ? 'SPECTER SCOPE  -  LIVE ON YOUR MAGPIE' : 'SPECTER SCOPE  -  ANIMATED STATE DEMO'), 14, 20, 11, col('muted'), 'left', true, W - 190);
+  STATES.forEach(function (s, i) {
+    var y = 58 + i * 20, on = s === mem.state;
+    if (on) { c.fillStyle = col('orange', 0.18); c.fillRect(6, y - 12, 94, 17); }
+    txt(c, (i + 1) + ' ' + s.toUpperCase(), 14, y, 10, on ? col('orange') : col('muted'), 'left', on);
+  });
+  var lines = ['probe ' + inp.probe, 'in flight ' + inp.inflight, 'stall ' + inp.stallS + 's', 'errors/30s ' + inp.errors30, 'storm ' + (inp.storm ? 'yes' : 'no'), 'quota ' + Math.round(inp.quota) + '%'];
+  lines.forEach(function (s, i) { txt(c, s, W - 12, 58 + i * 14, 9, col('muted'), 'right'); });
+  var capCol = { waiting: 'muted', asleep: 'text', awake: 'orange', uneasy: 'warn', alarm: 'crit', ghost: 'ghostTint', offline: 'muted' }[mem.state];
+  var cap = CAPTION[mem.state].replace('90 s', CFG.stallGhostS + ' s');
+  if (levelOf(inp.quota) === 'crit' && mem.state !== 'offline' && mem.state !== 'waiting') cap += '   |   quota critical: only his face pales';
+  if (simActive()) cap += '   |   SIMULATED: ' + simNames();
+  txt(c, cap, 14, H - 22, 12, col(capCol), 'left', true, W - 28);
+  txt(c, '1-7 state   A auto   Space pause   Q quiet   M motion   S skin   C colour   H pin   R restart   |   simulate: E errors  K slow  P stall  L line  D chaos', 14, H - 8, 9, col('muted'), 'left', false, W - 28);
+  c.restore();
+}
+function showToast(text) { view.toast = { text: text, until: clockMs + 1400 }; }
+/* a short label at the top centre after a click, so you know which state you are looking at */
+function drawToast(c, W) {
+  var t = view.toast;
+  if (!t || clockMs > t.until) { view.toast = null; return; }
+  var a = Math.min(1, (t.until - clockMs) / 400);
+  c.save(); c.globalAlpha = a;
+  c.font = 'bold 11px ' + FONT;
+  var w = Math.ceil(c.measureText(t.text).width) + 20, x = Math.round((W - w) / 2);
+  c.fillStyle = col('bg', 0.85); c.fillRect(x, 8, w, 20);
+  c.lineWidth = 1; c.strokeStyle = col('orange'); c.strokeRect(x + 0.5, 8.5, w - 1, 19);
+  txt(c, t.text, W / 2, 22, 11, col('orange'), 'center', true);
+  c.restore();
+}
+/* screen-space overlay on top of the scaled drawing */
+function drawBat(c, W, H) {
+  var b = bat.from === null ? null : batAt(bat.from, clockMs, W, H);
+  if (!b) return;
+  var s = Math.max(0.8, Math.min(1.6, W / 640)), wing = 10 * s * (0.5 + 0.5 * b.flap);
+  c.save(); c.translate(b.x, b.y);
+  c.fillStyle = col('clothDark'); c.strokeStyle = col('ghostTint', 0.55); c.lineWidth = 1; c.lineJoin = 'round';
+  [-1, 1].forEach(function (d) {
+    c.beginPath(); c.moveTo(0, 0);
+    c.quadraticCurveTo(d * 9 * s, -wing - 4 * s, d * 18 * s, -2 * s + wing * 0.3);
+    c.quadraticCurveTo(d * 12 * s, 4 * s, d * 6 * s, 3 * s); c.closePath(); c.fill(); c.stroke();
+  });
+  c.beginPath(); c.ellipse(0, s, 4 * s, 5 * s, 0, 0, TWO_PI); c.fill(); c.stroke();
+  c.restore();
+}
+/* the browser demo tells a first-time visitor what the keys do, for a while, and again on "?" */
+var HELP_TEXT = 'click: next number   wheel / V: view   S skin   C colour   M motion   Q quiet   1-7 state   E K P L D trouble   ? help';
+function helpAlpha(isClient, nowMs, on) {
+  if (isClient) return 0;
+  if (on) return 1;
+  return nowMs < 14000 ? Math.min(1, (14000 - nowMs) / 2000) : 0;
+}
+function drawChrome(c, L, W, H) {
+  drawToast(c, W);
+  drawBat(c, W, H);
+  var ha = helpAlpha(IS_CLIENT || NO_HELP, clockMs, view.helpOn);
+  if (ha > 0.01 && L.tier !== 'xs' && L.tier !== 'card') {
+    c.save(); c.globalAlpha = ha;
+    txt(c, HELP_TEXT, W / 2, L.k > 0.5 ? H - STATUS_H - 6 : H - 8, 10, col('muted'), 'center', false, W - 16);
+    c.restore();
+  }
+  if (L.statusA > 0.02) {
+    var st = statusLine(cur.inp, mem.state), size = Math.max(12, Math.min(22, L.s * 7));
+    c.save(); c.globalAlpha = L.statusA;
+    c.fillStyle = col('bg', 0.88); c.fillRect(0, H - STATUS_H, W, STATUS_H);          /* a dark band, so the text reads on top of the cookie */
+    txt(c, st.text, W / 2, H - 9, size, st.color, 'center', true, W - 16);
+    c.restore();
+  }
+  if (L.tier === 'full' && view.chromeA > 0.01) drawHoverChrome(c, W, H, view.chromeA);
+  if (plateVisible()) drawPlate(c, W);
+}
+function resizeStage() {
+  var W = Math.max(1, window.innerWidth), H = Math.max(1, window.innerHeight);
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  view.W = W; view.H = H;
+  [canvas, layerB, layerF].forEach(function (c) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); });
+}
+function compose() {
+  var c = ctx, t = animT, L = layoutFor(view.W, view.H, view.k, viewMode);
+  armsA = L.tier === 'card' ? 0 : 1 - L.k;                  /* the small view is a bust: he holds nothing */
+  /* map the 640x424 drawing onto the window: scale, then centre. The whole picture breathes about the window centre. */
+  var bs = breathScale(breath), cx = view.W / 2, cy = view.H / 2;
+  function toView(g) { g.setTransform(dpr * L.s * bs, 0, 0, dpr * L.s * bs, dpr * (cx + (L.ox - cx) * bs), dpr * (cy + (L.oy - cy) * bs)); }
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
+  /* nothing is painted behind him: in the desktop client the window is see-through, in a browser ?solid=1 adds a backdrop */
+  c.clearRect(0, 0, canvas.width, canvas.height);
+  toView(c);
+  if (rig.glow > 0.02 || rig.ghost > 0.02) {
+    var g = c.createRadialGradient(HEAD.x, HEAD.y, 10, HEAD.x, HEAD.y, 150);
+    g.addColorStop(0, rig.glow > rig.ghost ? col('glowEye', 0.22 * rig.glow) : col('ghostTint', 0.2 * rig.ghost));
+    g.addColorStop(1, col('bg', 0));
+    c.fillStyle = g; c.fillRect(HEAD.x - 150, HEAD.y - 150, 300, 300);
+  }
+  [lbCtx, lfCtx].forEach(function (lc) { lc.setTransform(1, 0, 0, 1, 0, 0); lc.clearRect(0, 0, lc.canvas.width, lc.canvas.height); toView(lc); });
+  drawBack(lbCtx, t);
+  tintLayer(lbCtx, 'ghostTint', 0.5 * rig.ghost);
+  tintLayer(lbCtx, 'muted', 0.65 * rig.offline);
+  var a = (1 - 0.5 * rig.ghost) * (1 - 0.7 * rig.offline) * (1 - 0.35 * rig.dim);
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.globalAlpha = a; c.drawImage(layerB, 0, 0);
+  c.globalAlpha = 1;
+  toView(c);
+  if (L.panelA > 0.01 && L.tier !== 'card') {
+    c.save(); c.globalAlpha = L.panelA; c.translate(0, 24 * L.k);      /* the panel sinks away as he goes compact */
+    drawPanel(c, cur.inp, mem.state, t, L.detail);
+    c.restore();
+  }
+  var bannerOnCard = L.tier === 'card' && L.k < 0.5;
+  if (!bannerOnCard) drawBanner(c, bannerArea(L.tier));
+  drawFront(lfCtx, t);
+  tintLayer(lfCtx, 'ghostTint', 0.35 * rig.ghost);
+  tintLayer(lfCtx, 'muted', 0.5 * rig.offline);
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.globalAlpha = Math.min(1, a + 0.15); c.drawImage(layerF, 0, 0);
+  c.globalAlpha = 1;
+  toView(c);
+  if (rig.offline > 0.3 && !quiet) {
+    c.fillStyle = col('text', 0.35);
+    for (var i = 0; i < 160; i++) c.fillRect(HEAD.x - 90 + Math.random() * 180, HEAD.y - 90 + Math.random() * 190, 1.5, 1.5);
+  }
+  if (L.tier === 'card') {                                  /* the card breathes about the window centre, like the picture */
+    c.setTransform(dpr * bs, 0, 0, dpr * bs, dpr * cx * (1 - bs), dpr * cy * (1 - bs));
+    drawSmallCard(c, view.W, view.H, L, cur.inp, mem.state);
+    if (bannerOnCard) { var R = cardRect(view.W, view.H, L.cardH); drawBanner(c, { x: R.x, y: R.y, w: R.w, h: 34, dy: 0, noSub: true }); }
+  }
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  drawChrome(c, L, view.W, view.H);
+}
+
+/* the client resizes its window when it receives the saved look with the new view */
+function setView(v) {
+  if (!isView(v)) return;
+  viewMode = v; saveLook(); showToast('VIEW: ' + v.toUpperCase());
+}
+
+/* The right-click menu of the desktop client calls this with fixed words; anything else is refused. */
+function applyMenu(cmd, arg) {
+  if (typeof cmd !== 'string' || typeof arg !== 'string') return false;
+  if (cmd === 'skin' && isSkin(arg)) { setLook(arg); saveLook(); showToast(lookName().toUpperCase()); }
+  else if (cmd === 'colour' && isVariant(SKIN.id, arg)) { setLook(SKIN.id, arg); saveLook(); showToast(lookName().toUpperCase()); }
+  else if (cmd === 'motion' && isMotion(arg)) { motion = arg; saveLook(); showToast('MOTION: ' + arg.toUpperCase()); }
+  else if (cmd === 'view' && (isView(arg) || arg === 'toggle')) { setView(arg === 'toggle' ? nextView(viewMode) : arg); }
+  else if (cmd === 'quiet' && arg === 'toggle') { quiet = !quiet; saveLook(); showToast(quiet ? 'QUIET MODE ON' : 'QUIET MODE OFF'); }
+  else if (cmd === 'sim' && arg === 'chaos') { toggleChaos(); showToast(chaos ? 'A MINUTE OF EVERYTHING' : 'SIMULATION OFF'); }
+  else if (cmd === 'sim' && own(DIST_MS, arg)) { triggerDist(arg); showToast('SIMULATED: ' + DIST_NAME[arg].toUpperCase()); }
+  else return false;
+  return true;
+}
+window.__menu = applyMenu;
+
+/* a plain click (no drag) shows the next number in the third box; the desktop host suppresses the click when it was a drag */
+window.addEventListener('click', function (e) {
+  if (e.button !== 0) return;
+  var pages = metricPages(cur.inp);
+  metric.idx = nextMetric(metric.idx % pages.length, pages.length);
+  metric.lastClick = clockMs;
+  showToast(pages[metric.idx].label);
+});
+window.addEventListener('wheel', function (e) {
+  if (e.ctrlKey) return;                                    /* ctrl + wheel is the browser's own zoom: leave it alone */
+  var v = wheelView(viewMode, e.deltaY);
+  if (e.cancelable) e.preventDefault();
+  if (v) setView(v);
+}, { passive: false });
+
+window.addEventListener('keydown', function (e) {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  var k = e.key;
+  if (!keyAllowed(k, DEV)) return;
+  if (k >= '1' && k <= '7') { auto = false; forced = STATES[parseInt(k, 10) - 1]; }
+  else if (k === 'a' || k === 'A') auto = true;
+  else if (k === ' ') { paused = !paused; e.preventDefault(); }
+  else if (k === 'q' || k === 'Q') { quiet = !quiet; saveLook(); showToast(quiet ? 'QUIET MODE ON' : 'QUIET MODE OFF'); }
+  else if (k === 'v' || k === 'V') setView(nextView(viewMode));
+  else if (k === 'h' || k === 'H') view.pinned = !view.pinned;
+  else if (k === '?' || k === '/') view.helpOn = !view.helpOn;
+  else if (k === 's' || k === 'S') { setLook(nextSkin(SKIN.id)); saveLook(); showToast(lookName().toUpperCase()); }
+  else if (k === 'm' || k === 'M') { motion = nextMotion(motion); saveLook(); showToast('MOTION: ' + motion.toUpperCase()); }
+  else if (k === 'c' || k === 'C') { setLook(SKIN.id, nextVariant(SKIN.id, LOOK.variants[SKIN.id])); saveLook(); showToast(lookName().toUpperCase()); }
+  else if (k === 'e' || k === 'E') triggerDist('errors');
+  else if (k === 'k' || k === 'K') triggerDist('slow');
+  else if (k === 'p' || k === 'P') triggerDist('stall');
+  else if (k === 'l' || k === 'L') triggerDist('lost');
+  else if (k === 'd' || k === 'D') toggleChaos();
+  else if (k === 'r' || k === 'R') { T = 0; auto = true; paused = false; mem = { state: 'waiting', since: clockMs, pending: null, pendingSince: 0 }; }
+});
+
+/* ---------- self test (?selftest=1) ---------- */
+
+function runSelfTest() {
+  var results = [];
+  function check(name, fn) {
+    var ok = false, info = '';
+    try { var r = fn(); ok = (r === true); if (!ok) info = String(r); } catch (e) { info = 'threw ' + e.message; }
+    results.push({ name: name, ok: ok, info: info });
+  }
+  function base(o) { var b = { probe: 'up', inflight: 0, stallS: 0, errors30: 0, storm: false, quota: 50 }; for (var k in o) b[k] = o[k]; return b; }
+
+  check('state priority: lost > ghost > storm > uneasy > busy > idle; none = waiting', function () {
+    if (wantedState(base({ probe: 'lost', storm: true, stallS: 200 })) !== 'offline') return 'lost';
+    if (wantedState(base({ probe: 'none', storm: true })) !== 'waiting') return 'none';
+    if (wantedState(base({ stallS: 90, storm: true })) !== 'ghost') return 'ghost over storm';
+    if (wantedState(base({ stallS: 89 })) === 'ghost') return 'ghost too early';
+    if (wantedState(base({ storm: true, errors30: 5 })) !== 'alarm') return 'storm';
+    if (wantedState(base({ errors30: 2 })) !== 'uneasy' || wantedState(base({ stallS: 45 })) !== 'uneasy') return 'uneasy';
+    if (wantedState(base({ errors30: 1 })) === 'uneasy') return 'a single error must not worry him';
+    if (wantedState(base({ inflight: 2 })) !== 'awake' || wantedState(base()) !== 'asleep') return 'busy/idle';
+    for (var s in FORCED) if (wantedState(forcedInputs(s)) !== s) return 'forced input for ' + s + ' maps elsewhere';
+    return true;
+  });
+
+  check('quota never changes the character state (two very different quota curves)', function () {
+    function run(keys) {
+      var m = { state: 'waiting', since: 0, pending: null, pendingSince: 0 }, seq = [];
+      for (var ms = 0; ms < 130000; ms += 50) { m = nextState(m, scriptAt(ms / 1000, keys), ms); seq.push(m.state); }
+      return seq.join(',');
+    }
+    return run(Q_KEYS) === run([[0, 95], [60, 95]]) && run(Q_KEYS) === run([[0, 3], [60, 3]]) ? true : 'state sequence depends on quota';
+  });
+
+  check('escalates at once, calms down only after a stay and a quiet spell', function () {
+    var m = { state: 'asleep', since: 0, pending: null, pendingSince: 0 };
+    m = nextState(m, base({ inflight: 4, errors30: 4, storm: true }), 100);
+    if (m.state !== 'alarm') return 'did not escalate immediately';
+    var left = -1;
+    for (var ms = 200; ms < 8000; ms += 100) {
+      m = nextState(m, base({ inflight: 1 }), ms);
+      if (m.state !== 'alarm') { left = ms; break; }
+    }
+    return left >= 3100 && left <= 3400 ? true : 'left alarm at ' + left + ' ms';
+  });
+
+  check('no flapping: storm/calm alternating every 500 ms causes at most 2 changes', function () {
+    var m = { state: 'asleep', since: 0, pending: null, pendingSince: 0 }, changes = 0, prev = m.state;
+    for (var ms = 0; ms < 20000; ms += 100) {
+      var storm = Math.floor(ms / 500) % 2 === 0;
+      m = nextState(m, base(storm ? { inflight: 3, errors30: 4, storm: true } : { inflight: 3 }), ms);
+      if (m.state !== prev) { changes++; prev = m.state; }
+    }
+    return changes <= 2 ? true : changes + ' changes';
+  });
+
+  check('the demo script visits all seven states', function () {
+    var m = { state: 'waiting', since: 0, pending: null, pendingSince: 0 }, seen = {};
+    for (var ms = 0; ms < 130000; ms += 50) { m = nextState(m, scriptAt(ms / 1000), ms); seen[m.state] = true; }
+    var miss = STATES.filter(function (s) { return !seen[s]; });
+    return miss.length ? 'never reached: ' + miss.join(',') : true;
+  });
+
+  check('presets are complete and bounded; the rig converges within about one second', function () {
+    var keep = {}, keepTarget = {}, keepQuiet = quiet, i, k;
+    for (k in rig) { keep[k] = rig[k]; keepTarget[k] = target[k]; }
+    quiet = false;
+    var res = true;
+    for (i = 0; i < STATES.length && res === true; i++) {
+      var p = PRESET[STATES[i]];
+      KEYS.forEach(function (n) { if (p[n] === undefined || p[n] < -1.3 || p[n] > 1.3) res = STATES[i] + '.' + n + ' out of range'; });
+    }
+    if (res === true) {
+      KEYS.forEach(function (n) { rig[n] = PRESET.waiting[n]; });
+      setTarget('ghost', 'ok');
+      for (i = 0; i < 30; i++) stepRig(0.033);
+      KEYS.forEach(function (n) { if (Math.abs(rig[n] - PRESET.ghost[n]) > 0.06) res = n + ' did not converge'; });
+    }
+    for (k in keep) { rig[k] = keep[k]; target[k] = keepTarget[k]; }
+    quiet = keepQuiet;
+    return res;
+  });
+
+  check('shield: wears down with errors and stalls, never with quota; drops fast, refills slowly', function () {
+    var calm = { probe: 'up', inflight: 1, stallS: 0, errors30: 0, storm: false };
+    if (shieldTarget(calm) !== 100) return 'calm is not full';
+    if (shieldTarget({ probe: 'up', inflight: 1, stallS: 0, errors30: 1, storm: false }) < 80) return 'one error hurts too much';
+    if (shieldTarget({ probe: 'up', inflight: 4, stallS: 0, errors30: 4, storm: true }) > 20) return 'a storm should nearly break it';
+    if (shieldTarget({ probe: 'up', inflight: 3, stallS: 90, errors30: 0, storm: false }) !== 0) return 'a 90 s stall should break it';
+    if (shieldTarget({ probe: 'lost', inflight: 0, stallS: 0, errors30: 0, storm: false }) !== 0) return 'a lost line should break it';
+    var a = JSON.stringify(shieldTarget(Object.assign({ quota: 3 }, calm))), b = JSON.stringify(shieldTarget(Object.assign({ quota: 99 }, calm)));
+    if (a !== b) return 'quota changed the shield';
+    var sh = { v: 100, trail: 100, broken: false }, i;
+    for (i = 0; i < 45; i++) stepShield(sh, 15, 0.033);
+    if (sh.v > 30) return 'drop too slow: ' + sh.v.toFixed(1);
+    sh = { v: 0, trail: 0, broken: true };
+    for (i = 0; i < 121; i++) stepShield(sh, 100, 0.033);
+    if (sh.v < 40 || sh.v > 85) return 'refill after 4 s out of range: ' + sh.v.toFixed(1);
+    for (i = 0; i < 600; i++) stepShield(sh, 100, 0.033);
+    if (sh.v < 95 || sh.broken) return 'never refilled';
+    sh = { v: 100, trail: 100, broken: false };
+    for (i = 0; i < 300; i++) { stepShield(sh, 0, 0.033); if (sh.v < 0 || sh.v > 100 || sh.trail < 0 || sh.trail > 100) return 'out of range'; }
+    return sh.broken ? true : 'did not break';
+  });
+
+  check('banners: only for storm, possession, line lost and recovery; rate limited', function () {
+    var last = {}, quietPairs = [['waiting', 'asleep'], ['asleep', 'awake'], ['awake', 'uneasy'], ['uneasy', 'awake']];
+    for (var i = 0; i < quietPairs.length; i++) if (bannerFor(quietPairs[i][0], quietPairs[i][1], i * 10000, {}) !== null) return 'unexpected banner ' + quietPairs[i].join('>');
+    var storm = bannerFor('awake', 'alarm', 0, last);
+    if (!storm || storm.title !== 'STORM') return 'no storm banner';
+    if (bannerFor('alarm', 'awake', 1000, last) !== null) return 'banner spam inside 3 s';
+    var rec = bannerFor('alarm', 'awake', 4000, last);
+    if (!rec || rec.title !== 'RECOVERED') return 'no recovery banner';
+    if (!bannerFor('uneasy', 'ghost', 9000, last) || !bannerFor('awake', 'offline', 13000, last)) return 'missing ghost/offline banner';
+    return true;
+  });
+
+  check('live mapping: no data = waiting, stale data = line lost, real numbers pass through, quota is ignored', function () {
+    var snap = { probe: 'up', inflight: 3, oldestS: 70, waiting: 0, errors30: 2, storm: false, quota: { pct: 94.4, provider: 'kiro' }, events: [] };
+    if (mapSnapshot(null, 0).probe !== 'none') return 'no data should be none';
+    if (mapSnapshot(snap, 5000).probe !== 'lost') return 'stale data should be lost';
+    if (mapSnapshot({ probe: 'lost', quota: { pct: 50, provider: 'x' } }, 100).probe !== 'lost') return 'bridge reports lost';
+    var m = mapSnapshot(snap, 500);
+    if (m.probe !== 'up' || m.inflight !== 3 || m.stallS !== 70 || m.errors30 !== 2 || m.quota !== 94.4 || m.qLabel !== 'kiro') return JSON.stringify(m);
+    var a = wantedState(mapSnapshot(snap, 0)), b = wantedState(mapSnapshot(Object.assign({}, snap, { quota: { pct: 1, provider: 'kiro' } }), 0));
+    return a === b ? true : 'quota changed the wanted state';
+  });
+
+  check('live thresholds: a 70 s request is not a stall, a 6 minute one is', function () {
+    var keepU = CFG.stallUneasyS, keepG = CFG.stallGhostS;
+    CFG.stallUneasyS = 120; CFG.stallGhostS = 300;
+    var base = { probe: 'up', inflight: 1, errors30: 0, storm: false };
+    var r1 = wantedState(Object.assign({ stallS: 70 }, base)), r2 = wantedState(Object.assign({ stallS: 150 }, base)), r3 = wantedState(Object.assign({ stallS: 360 }, base));
+    CFG.stallUneasyS = keepU; CFG.stallGhostS = keepG;
+    return r1 === 'awake' && r2 === 'uneasy' && r3 === 'ghost' ? true : [r1, r2, r3].join(',');
+  });
+
+  check('simulated disturbances: a copy only, they expire, they never touch quota, and they move the state as intended', function () {
+    var base = { probe: 'up', inflight: 0, stallS: 0, errors30: 0, storm: false, quota: 61, qLabel: 'kiro' }, snap = JSON.stringify(base), now = 1000;
+    if (JSON.stringify(applyDisturbance(base, [], now)) !== snap) return 'changed without any disturbance';
+    var e = applyDisturbance(base, [{ type: 'errors', until: 5000 }], now);
+    if (!e.storm || e.errors30 < 5 || e.quota !== 61 || e.qLabel !== 'kiro') return 'errors disturbance wrong';
+    if (JSON.stringify(base) !== snap) return 'the real inputs were modified';
+    if (JSON.stringify(applyDisturbance(base, [{ type: 'errors', until: 900 }], now)) !== snap) return 'an expired disturbance still applies';
+    var want = { errors: 'alarm', slow: 'uneasy', stall: 'ghost', lost: 'offline' };
+    for (var t in want) { var w = wantedState(applyDisturbance(base, [{ type: t, until: 5000 }], now)); if (w !== want[t]) return t + ' gives ' + w + ', expected ' + want[t]; }
+    var prev = CFG.stallUneasyS, prev2 = CFG.stallGhostS;
+    CFG.stallUneasyS = 120; CFG.stallGhostS = 300;
+    var wl = wantedState(applyDisturbance(base, [{ type: 'stall', until: 5000 }], now)), ws = wantedState(applyDisturbance(base, [{ type: 'slow', until: 5000 }], now));
+    CFG.stallUneasyS = prev; CFG.stallGhostS = prev2;
+    if (wl !== 'ghost' || ws !== 'uneasy') return 'live thresholds not respected: ' + ws + ',' + wl;
+    var ok = true, last = -1;
+    CHAOS_PLAN.forEach(function (c) { if (c.at <= last || !DIST_MS[c.type] || c.at + DIST_MS[c.type] > 70000) ok = false; last = c.at; });
+    return ok ? true : 'chaos plan is not ordered or runs too long';
+  });
+
+  check('source rules: no currency sign, no modal calls, no colour literals outside the colour block', function () {
+    var src = document.getElementById('app').textContent;
+    if (src.indexOf(String.fromCharCode(36)) !== -1) return 'currency sign found';
+    var banned = ['ale' + 'rt(', 'conf' + 'irm(', 'pro' + 'mpt('];
+    for (var i = 0; i < banned.length; i++) if (src.indexOf(banned[i]) !== -1) return 'found ' + banned[i];
+    var b = src.indexOf('/*COLORS-' + 'BEGIN*/'), e = src.indexOf('/*COLORS-' + 'END*/');
+    if (b < 0 || e < 0) return 'colour markers missing';
+    var m = (src.slice(0, b) + src.slice(e)).match(/#[0-9a-fA-F]{3,8}\b/);
+    return m ? 'hex literal outside the colour block: ' + m[0] : true;
+  });
+
+  check('adaptive view: a bigger window gets a richer view, and the choice never skips a step', function () {
+    var rank = { xs: 0, s: 1, full: 2 };
+    if (pickTier(640, 424) !== 'full' || pickTier(420, 320) !== 'full') return 'default window should be full';
+    if (pickTier(320, 140) !== 'xs' || pickTier(200, 110) !== 'xs') return 'tiny window should be xs';
+    if (pickTier(900, 230) !== 's') return 'wide and short should be s, got ' + pickTier(900, 230);
+    for (var W = 180; W <= 1400; W += 20) {
+      var prev = -1;
+      for (var H = 100; H <= 900; H += 20) {
+        var r = rank[pickTier(W, H)];
+        if (r < prev) return 'taller window got a poorer view at ' + W + 'x' + H;
+        prev = r;
+      }
+    }
+    return true;
+  });
+  check('adaptive view: the drawing always fits inside the window, centred, at every size and every compact amount', function () {
+    var sizes = [[640, 424], [180, 100], [200, 110], [320, 140], [400, 300], [900, 230], [1400, 300], [300, 700], [960, 636], [1920, 1080]];
+    for (var i = 0; i < sizes.length; i++) for (var k = 0; k <= 1.001; k += 0.25) {
+      var W = sizes[i][0], H = sizes[i][1], L = layoutFor(W, H, k);
+      var l = L.ox + L.box.x * L.s, r = L.ox + (L.box.x + L.box.w) * L.s, t = L.oy + L.box.y * L.s, b = L.oy + (L.box.y + L.box.h) * L.s;
+      var e = 0.01;
+      if (l < -e || r > W + e || t < -e || b > H - L.reserve + e) return 'outside the window at ' + W + 'x' + H + ' k=' + k + ': ' + [l, r, t, b].map(Math.round).join(',');
+      if (Math.abs((l + r) / 2 - W / 2) > 0.5) return 'not centred at ' + W + 'x' + H;
+      if (!(L.s > 0)) return 'no scale';
+    }
+    return true;
+  });
+  check('adaptive view: the xs view is always compact and shows the status line; the full view shows the panel', function () {
+    var a = layoutFor(220, 110, 0), b = layoutFor(640, 424, 0), c2 = layoutFor(640, 424, 1);
+    if (a.tier !== 'xs' || a.k !== 1 || a.panelA !== 0 || a.statusA !== 1) return 'xs: ' + JSON.stringify(a);
+    if (b.tier !== 'full' || b.panelA !== 1 || b.statusA !== 0 || b.detail !== 2) return 'full: ' + JSON.stringify(b);
+    if (c2.panelA !== 0 || c2.statusA !== 1) return 'compact: ' + JSON.stringify(c2);
+    return layoutFor(900, 230, 0).detail === 1 ? true : 'the s view should drop the strip chart';
+  });
+  check('small view: only a window that fits the card gets it; the large view is unchanged by the mode', function () {
+    if (tierFor('small', 160, 180) !== 'card' || tierFor('small', 130, 120) !== 'card' || tierFor('small', 1200, 800) !== 'card') return 'card tier';
+    if (tierFor('small', 129, 400) !== 'xs' || tierFor('small', 600, 119) !== 'xs') return 'too small for the strip should be xs';
+    var sizes = [[640, 424], [400, 300], [900, 230], [200, 110], [1400, 300]];
+    for (var i = 0; i < sizes.length; i++) {
+      var a = layoutFor(sizes[i][0], sizes[i][1], 0.5), b = layoutFor(sizes[i][0], sizes[i][1], 0.5, 'large');
+      if (JSON.stringify(a) !== JSON.stringify(b) || a.tier === 'card') return 'large mode changed at ' + sizes[i];
+    }
+    return true;
+  });
+  check('small view: the number on the strip says which page it is, with a short unit', function () {
+    var p = metricPages({ probe: 'up', quota: 80, quotas: [{ pct: 80, provider: 'kiro' }], tps: 12.34, tokens: { in: 1000, out: 234 } });
+    var v = p.map(miniValue);
+    return v.join() === '80%,12.3/s,1.2K tok' && miniValue({ kind: 'tps', word: '--' }) === '--' ? true : v.join();
+  });
+  check('small view: the bust stays above the strip at every size and idle blend, and the strip is a fixed height', function () {
+    if (cardHeight(180) !== MINI_H || cardHeight(2000) !== MINI_H) return 'the strip is a fixed height';
+    var sizes = [[160, 180], [130, 120], [200, 200], [400, 250], [800, 500], [1200, 400], [300, 900]];
+    for (var i = 0; i < sizes.length; i++) for (var k = 0; k <= 1.001; k += 0.25) {
+      var W = sizes[i][0], H = sizes[i][1], L = layoutFor(W, H, k, 'small');
+      var l = L.ox + L.box.x * L.s, r = L.ox + (L.box.x + L.box.w) * L.s, t = L.oy + L.box.y * L.s, b = L.oy + (L.box.y + L.box.h) * L.s, e = 0.01;
+      if (L.tier !== 'card') return 'tier at ' + W + 'x' + H;
+      if (l < -e || t < -e || r > W + e || b > H - L.reserve + e) return 'bust outside its area at ' + W + 'x' + H + ' k=' + k;
+      if (L.reserve !== L.cardH || L.panelA !== 1 || L.statusA !== 0 || L.k !== 0) return 'the strip never goes compact: ' + JSON.stringify(L);
+    }
+    return true;
+  });
+  check('small view: the view names, cycling, and what is stored', function () {
+    if (VIEWS.join() !== 'large,small' || !isView('small') || isView('huge') || isView('__proto__') || isView(null)) return 'names';
+    if (nextView('large') !== 'small' || nextView('small') !== 'large' || nextView('nonsense') !== 'small') return 'cycle';
+    var keep = viewMode;
+    viewMode = 'small';
+    var s = lookToString(), p = parseLook(s);
+    viewMode = keep;
+    if (p.view !== 'small') return 'round trip lost the view: ' + s;
+    if (parseLook('{"view":"huge","skin":"cat"}').view !== null || parseLook('{"view":{"a":1}}').view !== null || parseLook('nonsense').view !== null) return 'unknown view kept';
+    return keyAllowed('v', false) && keyAllowed('V', false) ? true : 'V must work in the desktop client';
+  });
+  check('small view: one word for the card (the API word wins when it is not calm) and a line under it', function () {
+    var idle = smallStatus(base({}), 'asleep'), storm = smallStatus(base({ inflight: 2, errors30: 5, storm: true }), 'alarm');
+    if (idle.word !== 'IDLE' || idle.sub !== 'all calm') return 'idle ' + JSON.stringify(idle);
+    if (storm.word !== 'STORM' || storm.sub.indexOf('5') < 0) return 'storm ' + JSON.stringify(storm);
+    if (smallStatus(base({ inflight: 3 }), 'awake').word !== 'BUSY' || smallStatus(base({ inflight: 3 }), 'awake').sub !== '3 running') return 'busy';
+    if (smallStatus(base({ stallS: 50 }), 'uneasy').word !== 'SLOW') return 'slow';
+    if (smallStatus(base({}), 'waiting').word !== 'WAITING' || smallStatus(base({ probe: 'lost' }), 'offline').word !== 'OFFLINE') return 'waiting / offline';
+    return true;
+  });
+  check('wheel: down = small, up = large, repeats and zero do nothing', function () {
+    if (wheelView('large', 120) !== 'small' || wheelView('small', -120) !== 'large') return 'direction';
+    if (wheelView('small', 120) !== null || wheelView('large', -3) !== null) return 'a repeat should do nothing';
+    return wheelView('large', 0) === null && wheelView('large', NaN) === null && wheelView('large', Infinity) === null && wheelView('large', '120') === null && wheelView('large', undefined) === null ? true : 'bad delta accepted';
+  });
+  check('wheel: the real handler switches the view and leaves the number page alone; a click turns the page and not the view', function () {
+    var keepView = viewMode, keepIdx = metric.idx, keepLast = metric.lastClick, res = true;
+    function wheel(dy, ctrl) { window.dispatchEvent(new WheelEvent('wheel', { deltaY: dy, ctrlKey: !!ctrl, cancelable: true, bubbles: true })); }
+    try {
+      viewMode = 'large'; metric.idx = 0;
+      wheel(100);
+      if (viewMode !== 'small' || metric.idx !== 0) res = 'wheel down: view ' + viewMode + ', page ' + metric.idx;
+      else {
+        wheel(100); wheel(100);
+        wheel(-100);
+        if (viewMode !== 'large') res = 'wheel up: view ' + viewMode;
+        else {
+          wheel(100, true);
+          if (viewMode !== 'large') res = 'ctrl + wheel must be ignored';
+          else {
+            window.dispatchEvent(new MouseEvent('click', { button: 0, bubbles: true }));
+            if (viewMode !== 'large' || (metricPages(cur.inp).length > 1 && metric.idx !== 1)) res = 'click: view ' + viewMode + ', page ' + metric.idx;
+          }
+        }
+      }
+    } catch (e) { res = 'threw ' + e.message; }
+    viewMode = keepView; metric.idx = keepIdx; metric.lastClick = keepLast; view.toast = null;
+    try { saveLook(); } catch (e2) { /* nothing to restore */ }
+    return res;
+  });
+  check('small view: the card draws at its smallest and largest size, in every state and on every page, without error', function () {
+    var cv = document.createElement('canvas'), g = cv.getContext('2d'), keepIdx = metric.idx, keepKiro = live.kiroActive;
+    var sizes = [[130, 120], [160, 180], [400, 250], [900, 600]], res = true;
+    live.kiroActive = true;
+    outer: for (var i = 0; i < sizes.length; i++) {
+      var W = sizes[i][0], H = sizes[i][1], L = layoutFor(W, H, 0, 'small');
+      cv.width = W; cv.height = H;
+      for (var si = 0; si < STATES.length; si++) for (var pi = 0; pi < 5; pi++) {
+        metric.idx = pi; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H);
+        try { drawSmallCard(g, W, H, L, forcedInputs(STATES[si]), STATES[si]); } catch (e) { res = STATES[si] + ' at ' + W + 'x' + H + ' threw ' + e.message; break outer; }
+      }
+      var d = g.getImageData(0, 0, W, H).data, n = 0, above = 0, y0 = cardRect(W, H, L.cardH).y - 16;
+      for (var px = 0; px < d.length; px += 4) { if (d[px + 3] > 20) { n++; if (Math.floor(px / 4 / W) < y0) above++; } }
+      if (n < 200 || above > 0) { res = 'card pixels ' + n + ', above the card ' + above + ' at ' + W + 'x' + H; break; }
+    }
+    metric.idx = keepIdx; live.kiroActive = keepKiro;
+    return res;
+  });
+  check('idle view: only a long sleep with a still mouse goes compact; anything else wakes him', function () {
+    var T0 = 100000, M = 30000;
+    if (compactWanted('asleep', T0 + 29999, T0, -1e9, M)) return 'too early';
+    if (!compactWanted('asleep', T0 + 30000, T0, -1e9, M)) return 'should go compact';
+    if (compactWanted('asleep', T0 + 30000, T0, T0 + 20000, M)) return 'mouse activity must wake him';
+    if (!compactWanted('asleep', T0 + 50000, T0, T0 + 20000, M)) return 'should return to compact after the mouse is still';
+    var bad = ['waiting', 'awake', 'uneasy', 'alarm', 'ghost', 'offline'];
+    for (var i = 0; i < bad.length; i++) if (compactWanted(bad[i], T0 + 999999, T0, -1e9, M)) return bad[i] + ' must never go compact';
+    return compactWanted('asleep', T0 + 99999, null, -1e9, M) ? 'no sleep start recorded' : true;
+  });
+  check('floating details: off by default even with the mouse over; with hover reveal on they follow the mouse; pin overrides', function () {
+    if (view.hoverReveal !== false) return 'hover reveal must default to off';
+    if (chromeWanted(true, 5000, 4900, false, false)) return 'shown on hover although reveal is off';
+    if (chromeWanted(false, 5000, -1e9, false, true)) return 'visible without the mouse';
+    if (!chromeWanted(true, 5000, 4000, false, true)) return 'hidden while the mouse moves';
+    if (chromeWanted(true, 5000, 3400, false, true)) return 'still shown 1.6 s after the mouse stopped';
+    if (chromeWanted(false, 5000, 4900, false, true)) return 'shown after the mouse left';
+    if (!chromeWanted(false, 5000, -1e9, true, false)) return 'pin ignored';
+    var v = 0, i;
+    for (i = 0; i < 10; i++) v = stepToward(v, 1, 0.033, 1 / 0.15, 1 / 0.4);
+    if (v !== 1) return 'did not fade in within 0.33 s: ' + v;
+    for (i = 0; i < 10; i++) v = stepToward(v, 0, 0.033, 1 / 0.15, 1 / 0.4);
+    return v > 0 && v < 1 ? true : 'fade out should take longer than 0.33 s: ' + v;
+  });
+  check('shield: ordinary slow requests and a single error cost nothing; wear starts where the labels stop saying calm', function () {
+    var keepU = CFG.stallUneasyS, keepG = CFG.stallGhostS;
+    CFG.stallUneasyS = 120; CFG.stallGhostS = 300;            /* the live thresholds */
+    var up = { probe: 'up', inflight: 1, stallS: 0, errors30: 0, storm: false }, res = true;
+    function t(o) { return shieldTarget(Object.assign({}, up, o)); }
+    if (t({ stallS: 70 }) !== 100) res = 'a 70 s request (about p99) hurt the shield: ' + t({ stallS: 70 });
+    else if (t({ stallS: 119 }) !== 100) res = 'wear started before the "slow" threshold';
+    else if (Math.abs(t({ stallS: 210 }) - 50) > 0.01) res = 'halfway to ghost should be half: ' + t({ stallS: 210 });
+    else if (t({ stallS: 300 }) !== 0) res = 'the shield should be empty at the ghost threshold';
+    else if (t({ errors30: 1 }) !== 100) res = 'one error hurt the shield';
+    else if (t({ errors30: 2 }) >= 100) res = 'two errors (SHAKY) should wear it';
+    CFG.stallUneasyS = keepU; CFG.stallGhostS = keepG;
+    return res;
+  });
+  check('click: cycles the third box through each provider quota, tokens per second and tokens today; never a fault state', function () {
+    var inp = { probe: 'up', inflight: 1, stallS: 0, errors30: 0, storm: false, quota: 41.6, qLabel: 'qoder',
+      quotas: [{ pct: 41.6, provider: 'qoder' }, { pct: 73.6, provider: 'zcode' }, { pct: 94.7, provider: 'kiro' }], tps: 31.26, tokens: { in: 1250000, out: 310000 } };
+    var p = metricPages(inp);
+    var seq = p.map(function (x) { return x.label; }).join('|');
+    if (seq !== 'QUOTA QODER|QUOTA ZCODE|KIRO CREDITS|TOKENS / S|TOKENS TODAY') return 'pages: ' + seq;
+    if (p[3].word !== '31.3' && p[3].word !== '31.2') return 'tps word ' + p[3].word;
+    if (p[4].word !== '1.6M' || p[4].sub !== 'in 1.3M / out 310K') return 'tokens: ' + p[4].word + ' / ' + p[4].sub;
+    var i = 0, seen = [];
+    for (var n = 0; n < p.length; n++) { seen.push(i); i = nextMetric(i, p.length); }
+    if (i !== 0 || seen.join() !== '0,1,2,3,4') return 'cycle ' + seen.join() + ' -> ' + i;
+    if (metricIdxAfter(3, 20000, 10000, 15000) !== 3 || metricIdxAfter(3, 26000, 10000, 15000) !== 0) return 'reset timing';
+    var bare = metricPages({ quota: 80, qLabel: '', quotas: [], tps: 0, tokens: null });
+    if (bare.length !== 2 || bare[0].label !== 'QUOTA LEFT' || bare[1].word !== '--') return 'bare pages: ' + JSON.stringify(bare.map(function (x) { return x.label + '=' + x.word; }));
+    var before = JSON.stringify([auto, forced, mem.state]);
+    nextMetric(0, 5);
+    return JSON.stringify([auto, forced, mem.state]) === before ? true : 'a click changed his state';
+  });
+  check('skins: pumpkin is the default, an address beats the stored choice, unknown names fall back, switching cycles', function () {
+    if (DEFAULT_SKIN !== 'pumpkin' || pickSkin(null, null) !== 'pumpkin') return 'default is not the pumpkin';
+    if (pickSkin('gingerbread', 'pumpkin') !== 'gingerbread') return 'the address should win';
+    if (pickSkin(null, 'gingerbread') !== 'gingerbread') return 'the stored choice should be used';
+    if (pickSkin('<script>', 'nonsense') !== 'pumpkin' || pickSkin('__proto__', 'constructor') !== 'pumpkin') return 'unknown names must fall back';
+    var id = DEFAULT_SKIN, seen = [];
+    for (var i = 0; i < SKIN_ORDER.length; i++) { seen.push(id); id = nextSkin(id); }
+    return id === DEFAULT_SKIN && seen.length === SKIN_ORDER.length && SKIN_ORDER.every(function (s) { return SKINS[s] && SKINS[s].id === s; }) ? true : 'cycle: ' + seen.join();
+  });
+  check('skins: every skin has all its parts and paints something in every one of the seven states without errors', function () {
+    var parts = ['body', 'arm', 'head', 'topper', 'hand'], keepSkin = SKIN, keepOV = OV, keepVar = JSON.stringify(LOOK.variants), keepRig = {}, k, res = true;
+    for (k in rig) keepRig[k] = rig[k];
+    var cv = document.createElement('canvas'); cv.width = CW; cv.height = CH;
+    var g = cv.getContext('2d');
+    outer:
+    for (var si = 0; si < SKIN_ORDER.length; si++) {
+      var sk = SKINS[SKIN_ORDER[si]];
+      for (var pi = 0; pi < parts.length; pi++) if (typeof sk[parts[pi]] !== 'function') { res = sk.id + ' lacks ' + parts[pi]; break outer; }
+      if (!C[sk.crumb] || !C[sk.zzz] || !C[sk.visible] || (sk.crack && !C[sk.crack])) { res = sk.id + ' names a colour that does not exist'; break outer; }
+      for (var vi = 0; vi < VARIANTS[sk.id].length; vi++) {
+        setLook(sk.id, VARIANTS[sk.id][vi].id);                  /* every colour variant is drawn too */
+        for (var st = 0; st < STATES.length; st++) {
+          for (k in PRESET[STATES[st]]) rig[k] = PRESET[STATES[st]][k];
+          rig.pale = 0.5;
+          /* the second pass of every state draws with every reaction at full strength and confetti falling */
+          var fxOn = (st % 2 === 1);
+          fx.pulse = fxOn ? 1.5 : 0; fx.flinch = fxOn ? 1.5 : 0; fx.cheer = fxOn ? 1.5 : 0;
+          treats = fxOn ? [{ x: 300, y: 80, vx: 0, vy: 0, life: 1, c: 'orange' }] : [];
+          g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, CW, CH);
+          try { armsA = 1; drawBack(g, 1.3); drawFront(g, 1.3); } catch (e) { res = sk.id + '/' + VARIANTS[sk.id][vi].id + '/' + STATES[st] + ' threw ' + e.message; break outer; }
+          var d = g.getImageData(0, 0, CW, CH).data, n = 0;
+          for (var px = 3; px < d.length; px += 4) if (d[px] > 20) n++;
+          if (n < 15000) { res = sk.id + '/' + VARIANTS[sk.id][vi].id + '/' + STATES[st] + ' painted only ' + n + ' pixels'; break outer; }
+        }
+      }
+    }
+    SKIN = keepSkin; OV = keepOV; LOOK.variants = JSON.parse(keepVar); for (k in keepRig) rig[k] = keepRig[k];
+    fx.pulse = 0; fx.flinch = 0; fx.cheer = 0; treats = [];
+    return res;
+  });
+  check('colour variants: four per skin, only known colours, real hex values, each differs from the base, ids unique', function () {
+    for (var si = 0; si < SKIN_ORDER.length; si++) {
+      var id = SKIN_ORDER[si], list = VARIANTS[id], seen = {};
+      if (!list || list.length !== 4) return id + ' should have four variants';
+      if (Object.keys(list[0].c).length !== 0) return id + ': the first variant must be the base';
+      for (var i = 0; i < list.length; i++) {
+        var v = list[i];
+        if (seen[v.id]) return id + ': duplicate variant id ' + v.id;
+        seen[v.id] = true;
+        var keys = Object.keys(v.c);
+        if (i > 0 && keys.length < 3) return id + '/' + v.id + ' changes too little to look different';
+        for (var k = 0; k < keys.length; k++) {
+          if (!Object.prototype.hasOwnProperty.call(C, keys[k])) return id + '/' + v.id + ' names an unknown colour ' + keys[k];
+          var val = String(v.c[keys[k]]), digits = val.slice(1);
+          if (val.charAt(0) !== '#' || digits.length !== 6 || digits.replace(/[0-9a-f]/gi, '') !== '') return id + '/' + v.id + ' has a bad value for ' + keys[k];
+        }
+      }
+    }
+    return true;
+  });
+  check('colour variants: the main colour of every skin and variant stands out from the dark backdrop (contrast 2.5 or more)', function () {
+    function lum(hex) {
+      var v = [1, 3, 5].map(function (i) { var x = parseInt(hex.substr(i, 2), 16) / 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); });
+      return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+    }
+    var keepOV = OV, res = true, bgL = lum(C.bg);
+    for (var si = 0; si < SKIN_ORDER.length && res === true; si++) {
+      var sk = SKINS[SKIN_ORDER[si]];
+      for (var vi = 0; vi < VARIANTS[sk.id].length; vi++) {
+        OV = VARIANTS[sk.id][vi].c;
+        var hex = hexOf(sk.visible), cr = (lum(hex) + 0.05) / (bgL + 0.05);
+        if (cr < 2.5) { res = sk.id + '/' + VARIANTS[sk.id][vi].id + ' ' + sk.visible + ' contrast only ' + cr.toFixed(2); break; }
+      }
+    }
+    OV = keepOV;
+    return res;
+  });
+  check('look memory: stored choices are read safely, unknown or hostile values fall back, colour follows the skin', function () {
+    var p = parseLook('{"skin":"cat","variants":{"cat":"white","pumpkin":"blue","mummy":"nope","__proto__":"x"}}');
+    if (p.skin !== 'cat' || p.variants.cat !== 'white' || p.variants.pumpkin !== 'blue' || p.variants.mummy !== undefined) return JSON.stringify(p);
+    var junk = ['', null, 'not json', '[]', '{"skin":"__proto__"}', '{"skin":42,"variants":7}', '{"variants":{"cat":{"x":1}}}'];
+    for (var i = 0; i < junk.length; i++) { var q = parseLook(junk[i]); if (q.skin !== null || Object.keys(q.variants).length) return 'junk accepted: ' + junk[i]; }
+    if (pickVariant('cat', 'tabby', 'white') !== 'tabby' || pickVariant('cat', 'zzz', 'white') !== 'white' || pickVariant('cat', null, null) !== 'black') return 'variant order';
+    if (pickVariant('cat', 'orange', null) !== 'black') return 'a variant of another skin must not be accepted';
+    var id = 'black', seen = [];
+    for (var n = 0; n < 4; n++) { seen.push(id); id = nextVariant('cat', id); }
+    return id === 'black' && seen.join() === 'black,white,tabby,violet' ? true : 'cycle ' + seen.join();
+  });
+  check('motion levels: calm has no reactions, lively and show do; unknown levels fall back to calm; quiet mode silences all', function () {
+    if (motionPolicy('calm').enabled || !motionPolicy('lively').enabled || !motionPolicy('show').enabled) return 'enabled flags';
+    if (motionPolicy('show').gain <= motionPolicy('lively').gain || motionPolicy('show').gapMs >= motionPolicy('lively').gapMs) return 'show should be bigger and quicker';
+    if (motionPolicy('frenzy').enabled || motionPolicy(undefined).enabled || motionPolicy('__proto__').enabled) return 'unknown level must be calm';
+    var seq = [], m = 'calm';
+    for (var i = 0; i < 3; i++) { seq.push(m); m = nextMotion(m); }
+    if (m !== 'calm' || seq.join() !== 'calm,lively,show') return 'cycle ' + seq.join() + ' -> ' + m;
+    var keepQ = quiet, keepM = motion;
+    motion = 'show'; quiet = true;
+    var silenced = !activePolicy().enabled;
+    quiet = keepQ; motion = keepM;
+    return silenced ? true : 'quiet mode still allows reactions';
+  });
+  check('reactions: error flinches, a long successful call cheers, other calls pulse; old events are ignored', function () {
+    if (eventReaction({ ageMs: 500, err: true, ms: 100 }) !== 'flinch') return 'error';
+    if (eventReaction({ ageMs: 500, err: false, ms: 61000 }) !== 'cheer') return 'long call';
+    if (eventReaction({ ageMs: 500, err: true, ms: 90000 }) !== 'flinch') return 'a long failed call is still an error';
+    if (eventReaction({ ageMs: 500, err: false, ms: 9000 }) !== 'pulse') return 'pulse';
+    if (eventReaction({ ageMs: 15000, err: false, ms: 9000 }) !== null) return 'old event replayed';
+    return eventReaction(null) === null && eventReaction({ err: false }) === null ? true : 'junk accepted';
+  });
+  check('reactions: one per gap, a more important one may cut in, none when calm, show is quicker', function () {
+    var lively = MOTION_POLICY.lively, g = { lastAt: -1e9, lastKind: '' };
+    if (gateReaction({ lastAt: -1e9, lastKind: '' }, 'pulse', 1000, MOTION_POLICY.calm)) return 'calm allowed a reaction';
+    if (!gateReaction(g, 'pulse', 1000, lively)) return 'first pulse refused';
+    if (gateReaction(g, 'pulse', 1500, lively)) return 'second pulse within the gap was allowed';
+    if (!gateReaction(g, 'flinch', 1600, lively)) return 'an error could not cut in';
+    if (gateReaction(g, 'cheer', 1700, lively)) return 'a cheer cut in over an error';
+    if (!gateReaction(g, 'pulse', 3200, lively)) return 'pulse after the gap refused';
+    var s = { lastAt: -1e9, lastKind: '' };
+    gateReaction(s, 'pulse', 1000, MOTION_POLICY.show);
+    if (!gateReaction(s, 'pulse', 1800, MOTION_POLICY.show)) return 'show gap too long';
+    return gateReaction({ lastAt: -1e9, lastKind: '' }, 'nonsense', 0, lively) ? 'unknown kind accepted' : true;
+  });
+  check('reactions: they fade out by themselves and never exceed their gain', function () {
+    var f = { pulse: 1.5, flinch: 1.5, cheer: 1.5 }, prev = 1.5, i;
+    for (i = 0; i < 400; i++) { decayFx(f, 0.033); if (f.pulse > prev + 1e-9) return 'grew'; prev = f.pulse; }
+    if (fxActive(f)) return 'still active after 13 s: ' + JSON.stringify(f);
+    f.pulse = 1; decayFx(f, 0.35);
+    return f.pulse > 0.3 && f.pulse < 0.45 ? true : 'time constant off: ' + f.pulse;
+  });
+  check('token milestone: the first look never cheers, each new million cheers once, a new day does not', function () {
+    var a = milestone(null, 2345678, 1000000);
+    if (a.m !== 2 || a.crossed) return 'cold start: ' + JSON.stringify(a);
+    var b = milestone(a.m, 2999999, 1000000);
+    if (b.crossed) return 'cheered too early';
+    var c2 = milestone(b.m, 3000001, 1000000);
+    if (!c2.crossed || c2.m !== 3) return 'missed the million: ' + JSON.stringify(c2);
+    if (milestone(c2.m, 3000500, 1000000).crossed) return 'cheered twice';
+    var d = milestone(3, 1200, 1000000);
+    return !d.crossed && d.m === 0 && !milestone(undefined, 'x', 1000000).crossed ? true : 'rollover ' + JSON.stringify(d);
+  });
+  check('breathing: the picture only shrinks from its fitted size and returns, smoothly; asleep is deeper and slower; offline and quiet do not breathe', function () {
+    var b = { phase: 0, amp: 0, rate: Math.PI / 2 }, i, lo = 2, hi = 0, prev = null, worst = 0;
+    for (i = 0; i < 1500; i++) {
+      stepBreath(b, 'asleep', 0.033, false, 1);
+      var v = breathScale(b);
+      if (v > 1 + 1e-12) return 'grew past the fitted size';
+      lo = Math.min(lo, v); hi = Math.max(hi, v);
+      if (prev !== null) worst = Math.max(worst, Math.abs(v - prev));
+      prev = v;
+    }
+    if (lo < 0.98 || lo > 0.99) return 'asleep depth ' + lo;
+    if (worst > 0.002) return 'a jump of ' + worst + ' in one frame';
+    var b2 = { phase: 0, amp: 0, rate: Math.PI / 2 };
+    for (i = 0; i < 1500; i++) stepBreath(b2, 'awake', 0.033, false, 1);
+    if (!(b2.amp < b.amp) || !(b2.rate > b.rate)) return 'awake should be shallower and quicker than asleep';
+    var b3 = { phase: 1, amp: 0.01, rate: 1 };
+    for (i = 0; i < 400; i++) stepBreath(b3, 'offline', 0.033, false, 1);
+    var b4 = { phase: 1, amp: 0.01, rate: 1 };
+    for (i = 0; i < 400; i++) stepBreath(b4, 'asleep', 0.033, true, 1);
+    return breathScale(b3) > 0.9999 && breathScale(b4) > 0.9999 ? true : 'offline or quiet still breathes';
+  });
+  check('frame rate: about 12 per second only when he is asleep or off and nothing else is moving', function () {
+    if (frameIntervalMs(true) < 70 || frameIntervalMs(false) > 40) return 'intervals';
+    if (!isCalmIdle('asleep', false, 0, false, 0, false, false)) return 'asleep and still should be idle';
+    if (!isCalmIdle('asleep', false, 0, false, 1, false, false)) return 'settled compact view should be idle';
+    var busy = [['awake', false, 0, false, 0, false, false], ['asleep', true, 0, false, 0, false, false], ['asleep', false, 0.5, false, 0, false, false], ['asleep', false, 0, true, 0, false, false],
+      ['asleep', false, 0, false, 0.5, false, false], ['asleep', false, 0, false, 0, true, false], ['asleep', false, 0, false, 0, false, true], ['alarm', false, 0, false, 0, false, false]];
+    for (var i = 0; i < busy.length; i++) if (isCalmIdle.apply(null, busy[i])) return 'idle although busy: ' + busy[i].join();
+    return true;
+  });
+  check('desktop client: only skin, colour, motion and quiet shortcuts work; the fault-faking keys need dev mode', function () {
+    var safe = ['s', 'S', 'c', 'C', 'q', 'Q', 'm', 'M'], risky = ['e', 'k', 'p', 'l', 'd', 'a', 'r', ' ', '1', '7', 'h', 'x', 'Enter', 'Escape'], i;
+    for (i = 0; i < safe.length; i++) if (!keyAllowed(safe[i], false)) return safe[i] + ' should work';
+    for (i = 0; i < risky.length; i++) { if (keyAllowed(risky[i], false)) return risky[i] + ' must be off in the client'; if (!keyAllowed(risky[i], true)) return risky[i] + ' must work in dev mode'; }
+    return keyAllowed(undefined, false) || keyAllowed(null, false) ? 'junk key allowed' : true;
+  });
+  check('look memory: the motion level is read safely too', function () {
+    var p = parseLook('{"skin":"cat","motion":"lively"}');
+    if (p.motion !== 'lively') return JSON.stringify(p);
+    return parseLook('{"motion":"frenzy"}').motion === null && parseLook('{"motion":["calm"]}').motion === null && parseLook('{"motion":"__proto__"}').motion === null ? true : 'bad motion accepted';
+  });
+  check('breathing follows the token speed: faster and slightly deeper when tokens flow, unchanged when idle, never past the fitted size', function () {
+    if (breathTempo(0) !== 1 || breathTempo(undefined) !== 1 || breathTempo('x') !== 1 || breathTempo(-5) !== 1) return 'idle tempo must be 1';
+    if (Math.abs(breathTempo(60) - 1.8) > 1e-9 || breathTempo(9999) > 1.8 + 1e-9) return 'tempo must top out at 1.8';
+    if (!(breathTempo(10) < breathTempo(30) && breathTempo(30) < breathTempo(60))) return 'tempo must rise with speed';
+    var idle = { phase: 0, amp: 0, rate: Math.PI / 2 }, fast = { phase: 0, amp: 0, rate: Math.PI / 2 }, i, over = false;
+    for (i = 0; i < 1500; i++) {
+      stepBreath(idle, 'awake', 0.033, false, 1, 0);
+      stepBreath(fast, 'awake', 0.033, false, 1, 60);
+      if (breathScale(fast) > 1 + 1e-12 || breathScale(idle) > 1 + 1e-12) over = true;
+    }
+    if (over) return 'grew past the fitted size';
+    if (!(fast.rate > idle.rate * 1.7) || !(fast.amp > idle.amp)) return 'fast breathing should be quicker and deeper: ' + fast.rate.toFixed(2) + ' vs ' + idle.rate.toFixed(2);
+    return fast.amp < 0.02 ? true : 'too deep: ' + fast.amp;
+  });
+  check('quiet panel: WORK and API step aside only when nothing is happening, and the quota box then takes the full width', function () {
+    var keepCfg = CFG.stallUneasyS;
+    var idle = derive({ probe: 'up', inflight: 0, stallS: 0, errors30: 0, storm: false, quota: 80 }, 'asleep');
+    var busy = derive({ probe: 'up', inflight: 2, stallS: 0, errors30: 0, storm: false, quota: 80 }, 'awake');
+    var shaky = derive({ probe: 'up', inflight: 0, stallS: 0, errors30: 3, storm: false, quota: 80 }, 'uneasy');
+    var storm = derive({ probe: 'up', inflight: 3, stallS: 0, errors30: 5, storm: true, quota: 80 }, 'alarm');
+    var off = derive({ probe: 'lost', inflight: 0, stallS: 0, errors30: 0, storm: false, quota: 80 }, 'offline');
+    var wait = derive({ probe: 'none', inflight: 0, stallS: 0, errors30: 0, storm: false, quota: 80 }, 'waiting');
+    CFG.stallUneasyS = keepCfg;
+    if (!panelCalm(idle)) return 'idle and calm should be quiet';
+    if (panelCalm(busy) || panelCalm(shaky) || panelCalm(storm) || panelCalm(off) || panelCalm(wait)) return 'something to report must keep the boxes';
+    var a = metricBox(0), b = metricBox(1), mid = metricBox(0.5);
+    if (a.x !== 394 || a.w !== 124 || a.size !== 20) return 'normal layout changed: ' + JSON.stringify(a);
+    if (b.x !== 122 || b.w !== 396 || b.size !== 26) return 'quiet layout: ' + JSON.stringify(b);
+    if (!(mid.x < a.x && mid.x > b.x && mid.w > a.w && mid.w < b.w)) return 'not monotone';
+    if (a.x + a.w > PANEL.x + PANEL.w || b.x + b.w > PANEL.x + PANEL.w || b.x < PANEL.x) return 'box leaves the panel';
+    return metricBox(-3).x === 394 && metricBox(7).w === 396 ? true : 'not clamped';
+  });
+  check('menu commands: only the known words work; names like __proto__ are refused; each valid one changes only what it should', function () {
+    var keep = { skin: SKIN, ov: OV, vars: JSON.stringify(LOOK.variants), mo: motion, q: quiet, d: dist, ch: chaos, toast: view.toast };
+    var res = true;
+    setLook('cat');                                   /* so "orange" is another skin's colour */
+    var refused = [['skin', '__proto__'], ['skin', 'nonsense'], ['colour', 'orange'], ['colour', '__proto__'], ['motion', 'frenzy'], ['motion', '__proto__'],
+      ['quiet', 'on'], ['sim', '__proto__'], ['sim', 'constructor'], ['sim', 'nope'], ['fire', 'skin'], [null, 'cat'], ['skin', null], [42, 7]];
+    for (var i = 0; i < refused.length && res === true; i++) {
+      var before = JSON.stringify([SKIN.id, motion, quiet, dist.length]);
+      if (applyMenu(refused[i][0], refused[i][1]) !== false) res = 'accepted ' + refused[i].join('/');
+      else if (JSON.stringify([SKIN.id, motion, quiet, dist.length]) !== before) res = 'refused command still changed state: ' + refused[i].join('/');
+    }
+    if (res === true) {
+      setLook('pumpkin');
+      if (!applyMenu('skin', 'cat') || SKIN.id !== 'cat') res = 'skin';
+      else if (!applyMenu('colour', 'tabby') || LOOK.variants.cat !== 'tabby') res = 'colour';
+      else if (applyMenu('colour', 'orange') !== false) res = 'a pumpkin colour was accepted for the cat';
+      else if (!applyMenu('motion', 'show') || motion !== 'show') res = 'motion';
+      else if (!applyMenu('quiet', 'toggle') || quiet !== !keep.q) res = 'quiet';
+      else { var n = dist.length; if (!applyMenu('sim', 'slow') || dist.length !== n + 1) res = 'sim'; }
+    }
+    SKIN = keep.skin; OV = keep.ov; LOOK.variants = JSON.parse(keep.vars); motion = keep.mo; quiet = keep.q; dist = keep.d; chaos = keep.ch; view.toast = keep.toast;
+    return res;
+  });
+  check('own-property guard: prototype names are never taken for real keys', function () {
+    if (!own(PRESET, 'asleep') || own(PRESET, '__proto__') || own(PRESET, 'constructor') || own(PRESET, 'toString') || own(PRESET, null) || own(PRESET, 3)) return 'own()';
+    var keep = dist; dist = [];
+    triggerDist('__proto__'); triggerDist('constructor'); triggerDist('toString');
+    var n = dist.length; dist = keep;
+    return n === 0 ? true : 'a prototype name started a disturbance';
+  });
+  check('look memory: the quiet choice is read as a strict true only', function () {
+    return parseLook('{"quiet":true}').quiet === true && parseLook('{"quiet":"true"}').quiet === false && parseLook('{"quiet":1}').quiet === false && parseLook('nope').quiet === false ? true : 'quiet parsing';
+  });
+  check('no Magpie: demo data after the grace period, real as soon as Magpie is seen, and a Magpie that goes away is a real "line lost"', function () {
+    if (sourceChoice(false, 'none', 7999, 8000) !== 'live') return 'switched too early';
+    if (sourceChoice(false, 'none', 8000, 8000) !== 'demo' || sourceChoice(false, 'lost', 20000, 8000) !== 'demo') return 'should fall back to demo';
+    if (sourceChoice(false, 'up', 20000, 8000) !== 'live') return 'Magpie up must be live';
+    if (sourceChoice(true, 'lost', 99999, 8000) !== 'live' || sourceChoice(true, 'none', 99999, 8000) !== 'live') return 'once seen, it stays real';
+    var th = thresholdsFor(true), td = thresholdsFor(false);
+    if (th.u !== 120 || th.g !== 300 || td.u !== 45 || td.g !== 90) return 'thresholds';
+    var keep = { on: live.on, snap: live.snap, ever: live.everUp, clock: clockMs }, res = true;
+    live.on = true; live.everUp = false;
+    live.snap = { probe: 'lost', inflight: 0, oldestS: 0, errors30: 0, storm: false, quota: { pct: 50, provider: 'kiro' } };
+    if (liveInputs().probe !== 'none') res = 'a Magpie never seen must read as waiting, not lost';
+    live.everUp = true;
+    if (res === true && liveInputs().probe !== 'lost') res = 'after being seen, lost is lost';
+    clockMs = 9000; live.everUp = false;
+    if (res === true && !usingDemo()) res = 'usingDemo should be on after 9 s with nothing';
+    live.snap = { probe: 'up', inflight: 1, oldestS: 0, errors30: 0, storm: false, quota: { pct: 50, provider: 'kiro' } };
+    if (res === true && usingDemo()) res = 'usingDemo should be off when Magpie is up';
+    live.on = keep.on; live.snap = keep.snap; live.everUp = keep.ever; clockMs = keep.clock;
+    return res;
+  });
+  check('demo reactions: the scripted loop flinches in its error storm, cheers when it recovers, and wraps around the loop end', function () {
+    var all = demoReactionsBetween(0, 60), n = { pulse: 0, flinch: 0, cheer: 0 };
+    all.forEach(function (k) { n[k]++; });
+    if (n.pulse < 5 || n.flinch < 3 || n.cheer < 2) return 'too few of some kind: ' + JSON.stringify(n);
+    if (demoReactionsBetween(0, 8).length) return 'nothing should react while it is still connecting';
+    var f = demoReactionsBetween(18, 27); if (!f.length || f.some(function (k) { return k !== 'flinch'; })) return 'the storm should only flinch: ' + f;
+    var wrap = demoReactionsBetween(59.9, 0.1), none = demoReactionsBetween(5, 5);
+    if (wrap.length !== 0 || none.length) return 'empty spans must not fire';
+    var a = demoReactionsBetween(29.9, 30.1);
+    if (a.length !== 1 || a[0] !== 'cheer') return 'span around 30 s: ' + a;
+    var w2 = demoReactionsBetween(51, 9.6);
+    return w2.slice().sort().join() === 'cheer,pulse' ? true : 'wrap-around span: ' + JSON.stringify(w2);
+  });
+  check('Kiro events: known kinds react, prototype names and old events do not, the working flag follows the feed', function () {
+    if (kiroReaction('task-done') !== 'cheer' || kiroReaction('stop') !== 'pulse' || kiroReaction('prompt') !== 'pulse') return 'mapping';
+    if (kiroReaction('__proto__') !== null || kiroReaction('constructor') !== null || kiroReaction('toString') !== null || kiroReaction(null) !== null || kiroReaction('rm -rf') !== null) return 'unknown must be null';
+    var keep = { m: motion, q: quiet, seq: live.kiroSeq, act: live.kiroActive, gate: { lastAt: fxGate.lastAt, lastKind: fxGate.lastKind }, f: { pulse: fx.pulse, flinch: fx.flinch, cheer: fx.cheer }, toast: view.toast };
+    motion = 'lively'; quiet = false; fxGate.lastAt = -1e9; fxGate.lastKind = ''; fx.pulse = 0; fx.flinch = 0; fx.cheer = 0; live.kiroSeq = 0;
+    ingestKiro({ active: true, events: [{ seq: 1, ageMs: 100, type: 'task-done' }] });
+    var cheered = fx.cheer > 0, working = live.kiroActive;
+    ingestKiro({ active: false, events: [{ seq: 1, ageMs: 100, type: 'task-done' }, { seq: 2, ageMs: 90000, type: 'stop' }, { seq: 3, ageMs: 10, type: '__proto__' }] });
+    var res = true;
+    if (!cheered || !working) res = 'task-done should cheer and set working';
+    else if (live.kiroActive) res = 'working flag should follow the feed';
+    else if (fx.pulse > 0) res = 'an old stop event or a junk type reacted';
+    else if (live.kiroSeq !== 3) res = 'sequence not tracked: ' + live.kiroSeq;
+    ingestKiro(null); ingestKiro('x'); ingestKiro({ events: 7 });
+    motion = keep.m; quiet = keep.q; live.kiroSeq = keep.seq; live.kiroActive = keep.act; fxGate.lastAt = keep.gate.lastAt; fxGate.lastKind = keep.gate.lastKind;
+    fx.pulse = keep.f.pulse; fx.flinch = keep.f.flinch; fx.cheer = keep.f.cheer; view.toast = keep.toast;
+    return res;
+  });
+  check('wisps: they rise off a possessed character only, never in quiet mode, never more than sixteen, and they fade away', function () {
+    var seed = 0.5; function rnd() { seed = (seed * 9301 + 0.49297) % 1; return seed; }
+    var list = [], i;
+    for (i = 0; i < 600; i++) list = stepWisps(list, 0.033, 1, false, rnd);
+    if (!list.length || list.length > 16) return 'count ' + list.length;
+    var y0 = list[0].y; list = stepWisps(list, 0.5, 1, false, function () { return 1; });
+    if (list.length && list[0].y >= y0 && list[0].life <= 1) { /* the same wisp must have moved up */ if (!(list[0].y < y0)) return 'wisps do not rise'; }
+    var calm = []; for (i = 0; i < 600; i++) calm = stepWisps(calm, 0.033, 0.2, false, rnd);
+    var still = []; for (i = 0; i < 600; i++) still = stepWisps(still, 0.033, 1, true, rnd);
+    if (calm.length || still.length) return 'wisps appeared when they should not';
+    var fade = list; for (i = 0; i < 200; i++) fade = stepWisps(fade, 0.05, 0, false, rnd);
+    return fade.length === 0 ? true : 'wisps never fade: ' + fade.length;
+  });
+  check('bat: never in Calm, rare in Lively, often in Show; it crosses the whole window once and then is gone', function () {
+    if (batGap('calm', 0.5) !== null) return 'calm must have no bat';
+    var lo = batGap('lively', 0), hi = batGap('lively', 1), s0 = batGap('show', 0), s1 = batGap('show', 1);
+    if (lo !== 360000 || hi !== 720000 || s0 !== 20000 || s1 !== 40000) return 'gaps ' + [lo, hi, s0, s1];
+    var b = { nextAt: null, from: null };
+    if (batDue(b, 'calm', 1000, 0.5) || b.nextAt !== null) return 'calm scheduled a bat';
+    if (batDue(b, 'lively', 1000, 0.5) || b.nextAt === null || b.nextAt < 1000 + 90000) return 'first bat should be a while off: ' + b.nextAt;
+    var due = b.nextAt;
+    if (batDue(b, 'lively', due - 1, 0.5)) return 'came early';
+    if (!batDue(b, 'lively', due, 0.5)) return 'did not come on time';
+    if (b.nextAt < due + 360000) return 'next bat too soon: ' + (b.nextAt - due);
+    var p0 = batAt(5000, 5000, 640, 424), p1 = batAt(5000, 5000 + BAT_MS / 2, 640, 424), p2 = batAt(5000, 5000 + BAT_MS, 640, 424);
+    if (!p0 || !p1 || !p2 || p0.x > 0 || p2.x < 640 || !(p0.x < p1.x && p1.x < p2.x)) return 'path ' + JSON.stringify([p0, p1, p2]);
+    if (p1.y < 0 || p1.y > 424 * 0.3) return 'flies at a silly height: ' + p1.y;
+    return batAt(5000, 4999, 640, 424) === null && batAt(5000, 5000 + BAT_MS + 1, 640, 424) === null && batAt(null, 5000, 640, 424) === null ? true : 'visible outside its flight';
+  });
+  check('help line: only in the browser demo, fades after 14 s, comes back on demand', function () {
+    return helpAlpha(true, 0, true) === 0 && helpAlpha(false, 0, false) === 1 && helpAlpha(false, 13000, false) < 1 && helpAlpha(false, 13000, false) > 0 &&
+      helpAlpha(false, 14000, false) === 0 && helpAlpha(false, 60000, true) === 1 ? true : 'help alpha';
+  });
+  check('number format: counts shrink to K / M / B', function () {
+    return compactNum(0) === '0' && compactNum(999) === '999' && compactNum(1234) === '1.2K' && compactNum(45600) === '46K' &&
+      compactNum(1250000) === '1.3M' && compactNum(31000000) === '31M' && compactNum(2.5e9) === '2.5B' && compactNum(-4) === '0' && compactNum('x') === '0' ? true : [compactNum(1234), compactNum(45600), compactNum(1250000)].join();
+  });
+  check('plate: shown for demo data and for simulated disturbances, hidden only for real data with nothing simulated', function () {
+    var keepLive = live.on, keepDist = dist;
+    var ok = true, info = '';
+    live.on = false; dist = [];
+    if (!plateVisible()) { ok = false; info = 'hidden in demo mode'; }
+    live.on = true;
+    if (ok && plateVisible()) { ok = false; info = 'shown for plain live data'; }
+    dist = [{ type: 'slow', until: clockMs + 5000 }];
+    if (ok && !plateVisible()) { ok = false; info = 'hidden while a disturbance is simulated'; }
+    live.on = keepLive; dist = keepDist;
+    return ok ? true : info;
+  });
+  check('plate: the DEMO / LIVE plate text exists at every width and says LIVE or DEMO', function () {
+    var ws = [150, 320, 400, 640, 1200];
+    for (var i = 0; i < ws.length; i++) { var s = plateText(ws[i]); if (!/LIVE|DEMO/.test(s)) return 'no plate text at ' + ws[i] + ': ' + s; }
+    return true;
+  });
+
+  var fails = results.filter(function (r) { return !r.ok; });
+  results.forEach(function (r) { console.log((r.ok ? '[OK] ' : '[FAIL] ') + r.name + (r.info ? ' -> ' + r.info : '')); });
+  document.getElementById('selftest').textContent = 'SELFTEST ' + (fails.length ? 'FAIL ' : 'PASS ') + (results.length - fails.length) + '/' + results.length +
+    (fails.length ? '\n' + fails.map(function (f) { return f.name + ' -> ' + f.info; }).join('\n') : '');
+  return fails.length === 0;
+}
+
+/* ---------- start ---------- */
+
+function start() {
+  canvas = document.getElementById('stage');
+  ctx = canvas.getContext('2d');
+  layerB = document.createElement('canvas'); layerF = document.createElement('canvas');
+  lbCtx = layerB.getContext('2d'); lfCtx = layerF.getContext('2d');
+  resizeStage();
+  window.addEventListener('resize', function () { resizeStage(); compose(); });
+  /* mouse activity brings the hidden parts back; it counts as "inside" until the pointer leaves */
+  window.addEventListener('mousemove', function () { view.inside = true; view.lastMove = clockMs; });
+  document.documentElement.addEventListener('mouseleave', function () { view.inside = false; });
+  var root = document.documentElement.style;
+  root.setProperty('--bg', C.bg); root.setProperty('--fg', C.text); root.setProperty('--muted', C.muted);
+
+  var qs = new URLSearchParams(window.location.search);
+  if (qs.get('quiet') === '1') quiet = true;
+  IS_CLIENT = qs.get('transparent') === '1';                      /* the desktop client passes transparent=1 */
+  DEV = qs.get('dev') === '1' || !IS_CLIENT;                      /* fault-faking shortcuts only in a browser or with ?dev=1 */
+  HALLOWEEN = qs.get('halloween') === '1' || (new Date().getMonth() === 9 && new Date().getDate() === 31);
+  if (!IS_CLIENT) document.documentElement.className = 'solid';
+  function go() {
+  if (qs.get('chrome') === '1') view.pinned = true;
+  FREEZE = qs.get('freeze') === '1' && DEV;
+  NO_HELP = qs.get('help') === '0';                                  /* no key hints on screen (for screenshots and videos) */
+  if (own(FX_PRIORITY, qs.get('fxhold')) && DEV) { fxHold = qs.get('fxhold'); if (fxHold === 'cheer') spawnTreats(14); }
+  if (qs.get('reveal') === '1') view.hoverReveal = true;           /* the old behaviour: details follow the mouse */                 /* keep the hover parts shown (for screenshots) */
+  var idleSec = parseFloat(qs.get('idle'));
+  if (idleSec >= 0) view.idleMs = idleSec * 1000;                   /* default is 30 s of sleep with no mouse */
+  var st = qs.get('state');
+  if (own(PRESET, st)) { auto = false; forced = st; }
+  if (qs.get('live') === '1') startLive();
+  var sm = qs.get('sim');
+  if (sm === 'chaos') toggleChaos(); else if (own(DIST_MS, sm)) triggerDist(sm);
+  var pre = parseFloat(qs.get('t'));
+  if (pre > 0) { for (var s = 0; s < pre; s += 0.0167) tick(16.7); }
+  for (var k = 0; k < 40; k++) tick(33);          /* let the expression settle */
+  if (qs.get('selftest') === '1') runSelfTest();
+
+  var last = null, lastSr = -2000;
+  function loop(ts) {
+    if (last === null) last = ts;
+    var dt = ts - last;
+    var calmIdle = isCalmIdle(mem.state, fxActive(fx), view.chromeA, !!view.toast, view.k, simActive(), treats.length > 0);
+    if (FREEZE && frozenOnce) { window.requestAnimationFrame(loop); return; }      /* ?freeze=1: draw once and stop (to measure the cost of the window itself) */
+    if (dt >= frameIntervalMs(calmIdle)) {
+      last = ts; frozenOnce = true;
+      if (window.innerWidth !== view.W || window.innerHeight !== view.H) resizeStage();    /* belt and braces: some hosts miss resize events */
+      tick(dt);
+      compose();
+      if (ts - lastSr > 1000) {
+        lastSr = ts;
+        document.getElementById('sr').textContent = 'Character state ' + mem.state + '. ' + CAPTION[mem.state];
+      }
+    }
+    window.requestAnimationFrame(loop);
+  }
+  compose();
+  window.requestAnimationFrame(loop);
+  window.__demo = { runSelfTest: runSelfTest };
+  }
+
+  /* the saved look: in the desktop client it comes from the app's own settings file (reliable), in a browser from local storage */
+  var started = false;
+  function applyAndGo(lk) {
+    if (started) return;
+    started = true;
+    LOOK.variants = lk.variants;
+    if (lk.quiet) quiet = true;
+    if (isMotion(lk.motion)) motion = lk.motion;
+    if (isView(lk.view)) viewMode = lk.view;
+    if (isView(qs.get('view'))) viewMode = qs.get('view');
+    if (isMotion(qs.get('motion'))) motion = qs.get('motion');
+    else if (!IS_CLIENT && !lk.motion) motion = 'lively';          /* the web demo shows the reactions; the desktop client starts calm */
+    setLook(pickSkin(qs.get('skin'), lk.skin), qs.get('variant'));
+    go();
+  }
+  var storedLook = null;
+  try { storedLook = window.localStorage.getItem('specterscope.look'); } catch (e) { /* storage may be off; the defaults are fine */ }
+  var local = parseLook(storedLook);
+  if (IS_CLIENT && window.fetch) {
+    setTimeout(function () { applyAndGo(local); }, 1500);
+    fetch('/api/look', { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : null; })
+      .then(function (t) {
+        var remote = t ? parseLook(t) : null, useRemote = !!(remote && remote.skin);
+        applyAndGo(useRemote ? remote : local);
+        if (!useRemote && started) saveLook();                /* first run: write the settings file once so it exists from now on */
+      })
+      .catch(function () { applyAndGo(local); });
+  } else applyAndGo(local);
+}
+
+try { start(); } catch (err) { document.getElementById('selftest').textContent = 'ERROR ' + err.message + ' ' + String(err.stack).split('\n')[1]; }
+})();
+</script>
+</body>
+</html>

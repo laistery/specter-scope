@@ -1,0 +1,30 @@
+name: Tests
+
+# Runs every suite with the same script you run by hand: pwsh scripts/test-all.ps1
+# Windows, because the client's window, registry and monitor code is Windows-only, and the runner has Edge for the page's self-test.
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: app/specterscope/go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: gofmt and vet
+        shell: pwsh
+        working-directory: app/specterscope
+        run: |
+          $bad = gofmt -l (Get-ChildItem -Filter *.go).Name
+          if ($bad) { throw "not formatted: $bad" }
+          go vet ./...
+      - name: All suites
+        shell: pwsh
+        run: pwsh scripts/test-all.ps1

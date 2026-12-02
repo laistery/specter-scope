@@ -1,0 +1,15 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Tell Specter Scope that Kiro got a prompt",
+      "trigger": "UserPromptSubmit",
+      "description": "Writes only the kind of event and the time to the file the monitor reads. Never reads the prompt.",
+      "action": {
+        "type": "command",
+        "command": "pwsh -NoProfile -File scripts/kiro-event.ps1 -Type prompt",
+        "timeout": 15
+      }
+    }
+  ]
+}

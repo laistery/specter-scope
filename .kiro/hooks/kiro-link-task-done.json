@@ -1,0 +1,15 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Tell Specter Scope that a spec task finished",
+      "trigger": "PostTaskExec",
+      "description": "Makes the character cheer. Event kind and time only.",
+      "action": {
+        "type": "command",
+        "command": "pwsh -NoProfile -File scripts/kiro-event.ps1 -Type task-done",
+        "timeout": 15
+      }
+    }
+  ]
+}
