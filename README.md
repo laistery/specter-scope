@@ -12,8 +12,8 @@ function. You do not read a dashboard, you glance at a face.
 
 ## Try it
 
-- **In a browser, no install:** open `web/index.html`, or the published demo page (see *Publish the demo* below). It runs on a looping demo script that goes through every state. Press `?` for the keys.
-- **Desktop client (Windows):** unzip `SpecterScope-<version>-windows-x64.zip`, run `SpecterScope.exe`. It reads a local [Magpie](https://github.com/yetone/magpie) gateway; if it cannot find one within 8 seconds it shows demo data and says so on its plate.
+- **In a browser, no install:** the live demo is at https://laistery.github.io/specter-scope/ (or open `web/index.html` locally). It runs on a looping demo script that goes through every state. Press `?` for the keys.
+- **Desktop client (Windows):** download `SpecterScope-<version>-windows-x64.zip` from the [v0.1.0 release](https://github.com/laistery/specter-scope/releases/tag/v0.1.0), unzip it, run `SpecterScope.exe`. It reads a local [Magpie](https://github.com/yetone/magpie) gateway; if it cannot find one within 8 seconds it shows demo data and says so on its plate.
 
 ### Keys and mouse
 
