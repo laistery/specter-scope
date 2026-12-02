@@ -1,0 +1,10 @@
+# Text files are stored and checked out with LF line endings on every machine, so gofmt and the
+# page's self-test see the same bytes on Windows and on the CI runner.
+* text=auto eol=lf
+
+# Binary files are never converted.
+*.png binary
+*.ico binary
+*.syso binary
+*.exe binary
+*.zip binary
