@@ -16,6 +16,11 @@ Dashboards are read; faces are glanced at. I run a local AI gateway that hands o
 - Fits any window size, remembers its place across monitors and scales, right-click menu, tray, start with Windows.
 - **Reads, never writes.** Only GETs; a fixed allow-list of numbers reaches the screen; no network port.
 
+## Timeline
+- **Planning notes: 31 October 2026.** The planning documents in the project's history are dated 31 October, after the submission period opened on 30 October.
+- **Development started: 8 November 2026.** Most of the building happened in Kiro, in conversation, from that date.
+- **First put under git: 2 December 2026.** The repository's public history therefore shows a single commit on that day. That commit is a snapshot, not the start of the work. Earlier history stayed on my own machine and is not in the repository. I did not change any commit date.
+
 ## How I built it with Kiro
 I want to be exact about this.
 
@@ -42,12 +47,14 @@ I want to be exact about this.
 Reaction is a budget. The first version did a little of everything all the time; the good version does nothing until something real happens.
 
 ## What's next
-Other gateways; tests for the tray and for edge-resizing; a scripted recording mode for the video.
+A second data source that uses only Kiro's own activity, so the face works without any gateway. It is planned in `.kiro/specs/data-sources/` and not built yet. Also open: tests for the tray and for edge-resizing, and other gateways.
 
 ## Built with
 Go, Wails v3, WebView2, JavaScript (canvas), Node (MCP server), PowerShell, Kiro.
 
 ## Links
-- Repository: [link]
-- Live demo page: [link, GitHub Pages]
-- Video: [link]
+- Repository: https://github.com/laistery/specter-scope
+- Live demo page (runs in the browser, shows demo data, says so): https://laistery.github.io/specter-scope/
+- Desktop download (Windows, unzip and run): https://github.com/laistery/specter-scope/releases/tag/v0.1.0
+- Video (under 3 minutes): [to be added after upload]
+- Blog post: [to be added after publishing; the draft is in docs/PUBLICITY.md]
