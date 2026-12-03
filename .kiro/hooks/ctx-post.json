@@ -1,0 +1,15 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "ctx-post",
+      "trigger": "PostToolUse",
+      "description": "context-mode 工具调用后记录会话事件",
+      "matcher": ".*",
+      "action": {
+        "type": "command",
+        "command": "context-mode hook kiro posttooluse"
+      }
+    }
+  ]
+}

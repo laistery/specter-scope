@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "context-mode": { "command": "cmd", "args": ["/c", "context-mode"] },
+    "codegraph": { "command": "cmd", "args": ["/c", "codegraph", "serve", "--mcp"] },
+    "specter-status": {
+      "command": "node",
+      "args": ["F:/vscode/harness-load-scope/mcp/specter-status.mjs"],
+      "env": { "MAGPIE_URL": "http://127.0.0.1:3425" },
+      "autoApprove": ["specter_status"],
+      "disabled": false
+    }
+  }
+}

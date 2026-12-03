@@ -10,11 +10,5 @@ node_modules/
 *.log
 *.tmp
 
-# personal tooling of the author's Kiro setup (not part of the project)
-.kiro/settings/
-.kiro/hooks/ctx-*.json
-.kiro/steering/context-mode.md
-.kiro/steering/token-discipline.md
-
 # tool output
 .github/context-mode/

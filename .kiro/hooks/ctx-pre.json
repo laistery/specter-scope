@@ -1,0 +1,15 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "ctx-pre",
+      "trigger": "PreToolUse",
+      "description": "context-mode 工具调用前拦截，防止大输出冲进上下文",
+      "matcher": "execute_pwsh|read_file|grep_search|web_fetch|mcp",
+      "action": {
+        "type": "command",
+        "command": "context-mode hook kiro pretooluse"
+      }
+    }
+  ]
+}
